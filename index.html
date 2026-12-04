@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Dark Dungeon</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+html,body{height:100%;overflow:hidden;background:#07060d;color:#e8e0d0;font-family:monospace}
+#app{display:flex;flex-direction:column;height:100%;max-width:480px;margin:auto}
+#top{padding:8px 12px;display:flex;justify-content:space-between;font-size:14px;background:#14101f}
+#wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+canvas{image-rendering:pixelated;touch-action:none}
+#bottom{display:flex;gap:6px;padding:8px;background:#14101f}
+button{flex:1;font:bold 13px monospace;color:#fff;background:#4a2d6b;border:2px solid #8b62b8;padding:10px 4px}
+button:disabled{opacity:.4}
+#modal{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;padding:20px}
+#box{background:#14101f;border:3px solid #8b62b8;padding:18px;text-align:center;width:100%;max-width:320px;line-height:1.5}
+#box button{margin-top:14px;width:100%}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top"><span id="pos"></span><span id="coins"></span><span id="dmg"></span></div>
+  <div id="wrap"><canvas id="c" width="180" height="260"></canvas></div>
+  <div id="bottom"><button id="up"></button><button id="amu"></button><button id="reset">Сброс</button></div>
+</div>
+<div id="modal"><div id="box"><div id="text"></div><button id="ok">Дальше</button></div></div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready(); tg.expand();
+  if (tg.isVersionAtLeast && tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes();
+}
+
+// ===== МОНСТРЫ: имя, базовое HP, редкость, рисунок, цвет =====
+const COMMON = [
+  ['Слизняк',10,1,'slug','#6fbf4a'], ['Маг огня',15,1,'mage','#b8391f'],
+  ['Тролль',25,1,'troll','#5f7a4c'], ['Скелет с мечом',10,1,'skel','#d8d4c0'],
+  ['Крыса',10,1,'rat','#7a6a62'], ['Паучок',10,1,'spider','#3b2c46']
+];
+const RARE = [
+  ['Голем',50,2,'golem','#77747f'], ['Большая слизь',50,2,'slime','#3fa89a'],
+  ['Мимик',100,2,'mimic','#8a5528']
+];
+const BOSSES = [
+  ['СТРАЖ В ДОСПЕХАХ',250,2,'guard','#8d9bb0'],
+  ['ОГНЕННЫЙ ЭЛЕМЕНТАЛЬ',250,2,'fire','#ff7a1a']
+];
+// цена перехода с уровня 1, 2, 3 ... (первые 9 по таблице)
+const PRICES = [8,11,14,16,19,22,24,27,30];
+const MAX_LVL = 20, BOSS_TIME = 30;
+
+// ===== СОХРАНЕНИЕ =====
+const fresh = () => ({stage:1,floor:1,coins:0,lvl:1,autoRing:false,dmgRing:false,amulet:false,won:false});
+let S = fresh();
+try { Object.assign(S, JSON.parse(localStorage.getItem('darkdungeon')) || {}); } catch(e) {}
+const save = () => { try { localStorage.setItem('darkdungeon', JSON.stringify(S)); } catch(e) {} };
+
+// ===== ФОРМУЛЫ =====
+const price = () => PRICES[S.lvl-1] || Math.round(8*(1+0.35*(S.lvl-1)));
+const damage = () => 5*(1+0.2*(S.lvl-1)) * (S.dmgRing?1.15:1) * (S.amulet?1.1:1);
+const scaledHP = (base,stage) => Math.round(base*Math.pow(1.25,stage-1));
+const reward = (base,rarity,stage) => Math.max(1, Math.round(base/10*(rarity===2?1.3:1)*(1+0.15*(stage-1))));
+
+let mob, timeLeft = 0, paused = false, flash = 0, autoT = 0, texts = [], trail = [];
+const pick = a => a[Math.floor(Math.random()*a.length)];
+
+function spawn() {
+  const boss = S.floor === 10;
+  const rareChance = S.stage <= 5 ? 0.3 : 0.4;
+  const d = boss ? BOSSES[(S.stage-1)%2] : pick(Math.random()<rareChance ? RARE : COMMON);
+  const hp = scaledHP(d[1], S.stage);
+  mob = {name:d[0], base:d[1], rarity:d[2], type:d[3], color:d[4], hp, max:hp, boss};
+  timeLeft = boss ? BOSS_TIME : 0;
+  save(); ui();
+}
+
+function hit(x,y,auto) {
+  if (paused) return;
+  const d = damage();
+  mob.hp -= d; flash = 0.12;
+  texts.push({x, y, t:0.7, s:'-'+Math.round(d), c:auto?'#7fd4ff':'#fff'});
+  if (!auto && tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+  if (mob.hp <= 0.001) kill();
+}
+
+function kill() {
+  // босс даёт фиксированные 10 монет x множитель этапа
+  const r = mob.boss ? Math.round(10*(1+0.15*(S.stage-1))) : reward(mob.base,mob.rarity,S.stage);
+  S.coins += r;
+  texts.push({x:90, y:100, t:1.2, s:'+'+r+' монет', c:'#ffd34a'});
+  if (!mob.boss) { S.floor++; spawn(); return; }
+  let msg = 'Босс повержен!<br>+' + r + ' монет';
+  if (S.stage === 1 && !S.autoRing) { S.autoRing = true; msg += '<br>💍 Кольцо авто-удара: 1 удар в секунду'; }
+  if (S.stage === 3 && !S.dmgRing) { S.dmgRing = true; msg += '<br>💍 Кольцо силы: +15% урона'; }
+  if (S.stage === 10) { S.won = true; S.floor = 1; msg += '<br><br>🏆 Глава 1 пройдена!'; S.stage = 1; }
+  else { S.stage++; S.floor = 1; }
+  spawn(); show(msg);
+}
+
+function show(html) { paused = true; text.innerHTML = html; modal.style.display = 'flex'; }
+ok.onclick = () => { modal.style.display = 'none'; paused = false; };
+
+function ui() {
+  pos.textContent = 'Этап ' + S.stage + ' · Этаж ' + S.floor;
+  coins.textContent = '🪙 ' + S.coins;
+  dmg.textContent = '⚔ ' + damage().toFixed(1);
+  up.textContent = S.lvl >= MAX_LVL ? 'Урон: макс' : 'Урон ур.' + (S.lvl+1) + ' — ' + price();
+  up.disabled = S.lvl >= MAX_LVL || S.coins < price();
+  const ap = Math.round(price()*3.5);
+  amu.textContent = S.amulet ? 'Амулет есть' : (S.stage<5 && !S.won ? 'Амулет с эт.5' : 'Амулет +10% — ' + ap);
+  amu.disabled = S.amulet || (S.stage<5 && !S.won) || S.coins < ap;
+}
+up.onclick = () => { if (S.coins >= price() && S.lvl < MAX_LVL) { S.coins -= price(); S.lvl++; save(); ui(); } };
+amu.onclick = () => { const p = Math.round(price()*3.5); if (!S.amulet && S.coins >= p) { S.coins -= p; S.amulet = true; save(); ui(); } };
+let armed = 0;
+reset.onclick = () => {
+  if (Date.now()-armed < 2000) { S = fresh(); armed = 0; reset.textContent = 'Сброс'; spawn(); }
+  else { armed = Date.now(); reset.textContent = 'Точно?'; setTimeout(()=>reset.textContent='Сброс',2000); }
+};
+
+// ===== УПРАВЛЕНИЕ СЛАЙДОМ =====
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+let swipe = null;
+const point = e => { const r = cv.getBoundingClientRect(); return {x:(e.clientX-r.left)*180/r.width, y:(e.clientY-r.top)*260/r.height}; };
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); const p = point(e); swipe = {x:p.x,y:p.y,last:p,done:false}; });
+cv.addEventListener('pointermove', e => {
+  if (!swipe) return;
+  const p = point(e);
+  trail.push({a:swipe.last, b:p, t:0.18}); swipe.last = p;
+  // удар засчитан: движение длиннее 30 px и проходит по монстру; 1 касание = 1 удар
+  const mx = (swipe.x+p.x)/2, my = (swipe.y+p.y)/2;
+  if (!swipe.done && Math.hypot(p.x-swipe.x,p.y-swipe.y) > 30 && Math.abs(mx-90) < 60 && my > 80 && my < 230) {
+    swipe.done = true; hit(mx,my,false);
+  }
+});
+['pointerup','pointercancel'].forEach(n => cv.addEventListener(n, () => swipe = null));
+
+function fit() {
+  const w = wrap.clientWidth, h = wrap.clientHeight, k = Math.min(w/180, h/260);
+  cv.style.width = 180*k+'px'; cv.style.height = 260*k+'px';
+}
+addEventListener('resize', fit);
+
+// ===== ПИКСЕЛЬНАЯ ГРАФИКА =====
+const R = (x,y,w,h,c) => { g.fillStyle = c; g.fillRect(Math.round(x),Math.round(y),w,h); };
+function disc(cx,cy,r,c) { for (let y=-r;y<=r;y+=2) { const w = Math.floor(Math.sqrt(r*r-y*y)/2)*2; R(cx-w,cy+y,w*2,2,c); } }
+function tree(x,y,h) {
+  const c = '#0b0910';
+  R(x,y-h,5,h,c);
+  for (let i=0;i<10;i++) { R(x-i*2,y-h*0.6-i*2,3,3,c); R(x+4+i*2,y-h*0.8-i*2,3,3,c); }
+  R(x-14,y-h*0.6-28,2,10,c); R(x+20,y-h*0.8-28,2,10,c);
+}
+function background() {
+  R(0,0,180,60,'#0d0b1f'); R(0,60,180,50,'#171334'); R(0,110,180,40,'#251d45');
+  for (let i=0;i<40;i++) R((i*67)%180,(i*29)%100,1,1,'#bdb8e0');
+  disc(142,32,18,'#e9e6c9'); disc(136,28,4,'#cbc7a8'); disc(148,40,3,'#cbc7a8');
+  // склеп позади монстров
+  for (let i=0;i<20;i+=2) R(88-i*2.6,78+i,4+i*5.2,2,'#2e2b3a');
+  R(40,98,100,72,'#3a3747'); R(44,104,10,66,'#4c485c'); R(126,104,10,66,'#4c485c');
+  disc(90,128,20,'#08060c'); R(70,128,40,42,'#08060c');
+  R(87,66,6,14,'#4c485c'); R(83,70,14,4,'#4c485c');
+  // земля
+  R(0,170,180,90,'#1c1b1a');
+  for (let i=0;i<90;i++) R((i*53)%180,172+(i*31)%86,3,1,i%3?'#2b2a22':'#111010');
+  tree(12,186,100); tree(160,180,90); tree(34,170,55); tree(146,170,45);
+  // гробы
+  [[8,214],[148,226]].forEach(([x,y]) => { R(x+4,y,14,4,'#4a2f1f'); R(x,y+4,22,10,'#5a3926'); R(x+3,y+14,16,16,'#4a2f1f'); R(x+10,y+6,2,16,'#a88b4a'); R(x+6,y+10,10,2,'#a88b4a'); });
+  // надгробия, камни, грибы
+  [[34,192],[136,196]].forEach(([x,y]) => { R(x+2,y,8,2,'#6b6878'); R(x,y+2,12,14,'#6b6878'); R(x+5,y+4,2,8,'#33313d'); R(x+3,y+6,6,2,'#33313d'); });
+  [[50,236],[116,246],[70,252],[168,200]].forEach(([x,y]) => { R(x+2,y,8,2,'#5c5a62'); R(x,y+2,13,5,'#46444c'); });
+  [[40,222],[128,222],[96,244],[22,252]].forEach(([x,y]) => { R(x+3,y+4,2,6,'#d9d0bb'); R(x+1,y,6,2,'#a8325a'); R(x,y+2,8,3,'#a8325a'); R(x+2,y+2,1,1,'#fff'); });
+}
+function eyes(x,y,d,c) { R(x-d-2,y,4,4,c||'#ff3b3b'); R(x+d-2,y,4,4,c||'#ff3b3b'); }
+
+function monster(t) {
+  const b = Math.round(Math.sin(t*3)*2), x = 90, y = 190 + b;
+  const c = flash > 0 ? '#ffffff' : mob.color, k = '#14101a';
+  switch (mob.type) {
+    case 'slug': R(x-24,y+8,48,12,c); R(x-8,y-4,28,14,c); R(x+4,y-18,3,14,c); R(x+15,y-18,3,14,c); eyes(x+11,y-22,6,k); break;
+    case 'mage': R(x-12,y-28,24,16,k); for(let i=0;i<30;i+=3) R(x-12-i/2,y-12+i,24+i,3,c); for(let i=0;i<18;i+=3) R(x-2-i/2,y-46+i,4+i,3,c); eyes(x,y-22,5,'#ffd34a'); R(x+28,y-30,3,50,'#6b4a2b'); disc(x+29,y-34,6,'#ff9a1f'); break;
+    case 'troll': R(x-22,y-18,44,32,c); R(x-14,y-38,28,22,c); R(x-32,y-14,10,32,c); R(x+22,y-14,10,32,c); R(x-16,y+14,12,10,c); R(x+4,y+14,12,10,c); eyes(x,y-30,6,'#ffd34a'); R(x-8,y-20,3,6,'#eee'); R(x+5,y-20,3,6,'#eee'); R(x+30,y-34,8,28,'#6b4a2b'); break;
+    case 'skel': R(x-10,y-38,20,18,c); eyes(x,y-32,4); R(x-4,y-24,8,2,k); R(x-2,y-20,4,28,c); for(let i=0;i<3;i++) R(x-12,y-16+i*7,24,3,c); R(x-10,y+8,4,16,c); R(x+6,y+8,4,16,c); R(x+14,y-14,12,3,c); R(x+26,y-44,4,34,'#aeb8c8'); R(x+21,y-12,14,3,'#6b4a2b'); break;
+    case 'rat': R(x-20,y,36,18,c); R(x+10,y-8,18,16,c); R(x+14,y-14,6,6,'#c98a8a'); R(x+21,y-3,3,3,'#ff3b3b'); R(x+28,y+3,4,4,'#c98a8a'); R(x-40,y+12,20,3,'#c98a8a'); R(x-14,y+18,5,5,c); R(x+8,y+18,5,5,c); break;
+    case 'spider': R(x-1,y-70,1,62,'#999'); disc(x,y+4,14,c); disc(x,y-10,8,c); for(let i=0;i<3;i++){ [-1,1].forEach(s=>{ R(x+s*20-6,y-8+i*9,12,3,c); R(x+s*28-1,y-8+i*9,3,12,c); }); } eyes(x,y-12,4); break;
+    case 'golem': R(x-24,y-24,48,36,c); R(x-12,y-42,24,18,c); R(x-38,y-22,13,38,c); R(x+25,y-22,13,38,c); R(x-20,y+12,15,14,c); R(x+5,y+12,15,14,c); eyes(x,y-36,5,'#4af0ff'); R(x-4,y-14,8,8,'#4af0ff'); break;
+    case 'slime': disc(x,y-2,28,c); R(x-36,y+10,72,16,c); eyes(x,y-8,10,k); R(x-8,y+6,16,4,k); R(x-18,y-20,7,5,'#bff5ec'); break;
+    case 'mimic': R(x-28,y-30,56,18,c); R(x-28,y-4,56,28,c); R(x-26,y-12,52,8,k); for(let i=-24;i<24;i+=10){ R(x+i,y-12,5,5,'#eee'); R(x+i+4,y-9,5,5,'#eee'); } eyes(x,y-24,12,'#ffd34a'); R(x-4,y,8,9,'#ffd34a'); [-40,34,44].forEach((d,i)=>disc(x+d,y+22-i*3,4,'#ffd34a')); break;
+    case 'guard': R(x-26,y-34,52,44,c); R(x-14,y-58,28,24,c); R(x-12,y-48,24,4,k); eyes(x,y-48,6); R(x-3,y-70,6,12,'#a82a2a'); R(x-36,y-36,14,14,'#b9c6da'); R(x+22,y-36,14,14,'#b9c6da'); R(x-18,y+10,13,18,c); R(x+5,y+10,13,18,c); R(x-46,y-22,20,32,'#555f75'); R(x+40,y-66,6,64,'#dde6f5'); R(x+33,y-6,20,4,'#a88b4a'); break;
+    case 'fire': for(let i=0;i<9;i++){ const h=18+Math.sin(t*8+i*2)*9; R(x-36+i*8,y-30-h,7,Math.round(h)+10,i%2?'#d8321a':c); } disc(x,y-8,30,c); disc(x,y,20,'#ffd34a'); eyes(x,y-18,10,k); R(x-8,y,16,5,k); break;
+  }
+  const w = 120, p = Math.max(0, mob.hp/mob.max);
+  R(29,13,w+2,9,'#000'); R(30,14,w,7,'#3b1218'); R(30,14,Math.round(w*p),7,'#d8323c');
+  g.textAlign = 'center'; g.font = 'bold 9px monospace';
+  label(mob.name + (mob.rarity===2 && !mob.boss ? ' ★★' : ''), 90, 10, mob.boss?'#ff9a4a':'#fff');
+  label(Math.ceil(mob.hp) + ' / ' + mob.max + ' HP', 90, 32, '#fff');
+  if (mob.boss) label('⏳ ' + Math.ceil(timeLeft), 90, 46, timeLeft<10?'#ff4a4a':'#ffd34a');
+}
+function label(s,x,y,c) { g.fillStyle='#000'; g.fillText(s,x+1,y+1); g.fillStyle=c; g.fillText(s,x,y); }
+
+// ===== ГЛАВНЫЙ ЦИКЛ =====
+let prev = performance.now();
+function loop(now) {
+  const dt = Math.min((now-prev)/1000, 0.1); prev = now;
+  if (!paused && !document.hidden) {
+    if (mob.boss) {
+      timeLeft -= dt;
+      if (timeLeft <= 0) { S.floor = 1; spawn(); show('⏳ Время вышло!<br>Этап начинается заново.<br>Монеты и прокачка сохранены.'); }
+    }
+    if (S.autoRing) { autoT += dt; if (autoT >= 1) { autoT = 0; hit(90,150,true); } }
+    flash -= dt;
+  }
+  background(); monster(now/1000);
+  trail = trail.filter(s => (s.t -= dt) > 0);
+  trail.forEach(s => { g.strokeStyle='#dff4ff'; g.lineWidth=Math.max(1,s.t*20); g.beginPath(); g.moveTo(s.a.x,s.a.y); g.lineTo(s.b.x,s.b.y); g.stroke(); });
+  texts = texts.filter(o => (o.t -= dt) > 0);
+  texts.forEach(o => { o.y -= 30*dt; label(o.s,o.x,o.y,o.c); });
+  ui();
+  requestAnimationFrame(loop);
+}
+fit(); spawn(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
