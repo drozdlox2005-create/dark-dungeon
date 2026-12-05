@@ -158,7 +158,7 @@ const petBonus = () => S.petOn && S.items.pet ? (12+2.5*(S.items.pet-1))*iStar('
 const petHit = () => (.3+.04*(S.items.pet-1))*iStar('pet');
 const staffHit = () => (15+1.5*(S.items.staff-1))*iStar('staff');
 const passive = () => damage()*.025*((S.pas||1)-1);
-const dmgAt = l => 2.5*(1+0.2*(l-1)) * (1+bonus('power')/100) * (1+petBonus()/100) * (S.amulet?1.1:1) * (S.ch2?2.5:1) * (1+gearDmg()/100) * wrathMult();
+const dmgAt = l => 3*(1+0.23*(l-1)) * (1+bonus('power')/100) * (1+petBonus()/100) * (S.amulet?1.1:1) * (S.ch2?2.5:1) * (1+gearDmg()/100) * wrathMult();
 const damage = () => dmgAt(S.lvl);
 let wrathMult = () => 1;
 function gearDmg() { const l = k => S.gearOn&&S.gearOn[k]&&S.gear[k]||0; return (l('weapon')?6+3*l('weapon'):0)+(l('weapon2')?18+6*l('weapon2'):0); }
@@ -1229,6 +1229,27 @@ const ui5 = ui;
 ui = function() { ui5(); pos.textContent = 'Гл.'+(S.chapter+1)+' · '+S.stage+'-'+S.floor; };
 if (S.ch2 && !S.seen2) { S.seen2 = true; setTimeout(() => show('<b>Открыта вторая глава: СКЛЕП</b><br>Урон героя навсегда увеличен в 2,5 раза.<br>Переключать главы можно в меню в любой момент.'), 600); }
 
+// ---------- отступление от босса ----------
+const fleeBtn = document.createElement('button');
+fleeBtn.id = 'flee'; fleeBtn.textContent = '↩ Отступить';
+fleeBtn.style.cssText = 'position:absolute;left:6px;bottom:6px;z-index:3;display:none;width:auto;flex:none;margin:0;padding:8px 12px;font:bold 13px monospace;color:#ffe9c0;background:rgba(60,20,24,.9);border:2px solid #a8524a;border-radius:6px';
+document.getElementById('wrap').style.position = 'relative';
+document.getElementById('wrap').appendChild(fleeBtn);
+['pointerdown','pointerup','touchstart','mousedown'].forEach(e => fleeBtn.addEventListener(e, ev => ev.stopPropagation()));
+let fleeArm = 0;
+fleeBtn.addEventListener('click', ev => {
+  ev.stopPropagation();
+  if (paused || !mob.boss || mob.raid || mob.hp <= 0) return;
+  if (Date.now() > fleeArm) { fleeArm = Date.now() + 2500; return; }   // второе нажатие подтверждает
+  fleeArm = 0; S.floor = 1; spawn(); save();
+  texts.push({x:90,y:128,t:2,s:'ОТСТУПЛЕНИЕ',c:'#ffe9c0'});
+});
+setInterval(() => {
+  const on = !!(mob && mob.boss && !mob.raid && !paused);
+  fleeBtn.style.display = on ? 'block' : 'none';
+  if (!on) fleeArm = 0;
+  fleeBtn.textContent = Date.now() < fleeArm ? 'Точно? Нажмите ещё' : '↩ Отступить';
+}, 100);
 new ResizeObserver(fit).observe(wrap); fit(); spawn(); checkAch(); requestAnimationFrame(loop);
 </script>
 </body>
