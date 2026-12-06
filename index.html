@@ -90,7 +90,7 @@ if (tg) { tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeas
 
 // ===== МОНСТРЫ: имя, базовое HP (в бою умножается на 2), редкость, тип =====
 const COMMON = [['Слизняк',10,1,'slug'],['Маг огня',15,1,'mage'],['Тролль',25,1,'troll'],['Скелет с мечом',10,1,'skel'],['Крыса',10,1,'rat'],['Паучок',10,1,'spider']];
-const RARE = [['Голем',50,2,'golem'],['Большая слизь',50,2,'slime'],['Мимик',100,2,'mimic'],['Алмазный голем',75,2,'dgolem'],['Ледяной голем',70,2,'igolem']];
+const RARE = [['Голем',50,2,'golem'],['Большая слизь',50,2,'slime'],['Мимик',100,2,'mimic'],['Ледяной голем',70,2,'igolem']];
 // Новая глава: добавьте сюда объект со своими монстрами, переключатель появится сам.
 // coin - множитель монет, hp - множитель здоровья, rings - кольца этой главы для достижения "гуру"
 const CHAPTERS = [{name:'Глава 1: Мёртвый лес', coin:1, hp:1, common:COMMON, rare:RARE,
@@ -98,7 +98,7 @@ const CHAPTERS = [{name:'Глава 1: Мёртвый лес', coin:1, hp:1, com
 
 // ===== БАЛАНС =====
 const PRICES = [8,11,14,16,19,22,24,27,30];
-const MAX_LVL = 50, BOSS_TIME = 30, RING_MAX = 25, BOSS_DROP = 0.25, ITEM_DROP = 0.03;
+const MAX_LVL = 100, ITEM_MAX = 25, BOSS_TIME = 30, RING_MAX = 25, BOSS_DROP = 0.25, ITEM_DROP = 0.03;
 const STAR_MULT = [1,1.5,2.1,2.9,4];      // сила кольца на 1..5 звёздах
 const STAR_NEED = [3,5,10,25];            // дубликатов до следующей звезды
 const f1 = v => (Math.round(v*10)/10).toString();
@@ -111,7 +111,7 @@ const RINGS = {
   fire:  {name:'Кольцо огня',     gem:'#ff5a1f', base:9, step:0.8,   text:v=>'горение 4 с (отдых 8 с): '+f1(v)+'% урона в сек', from:['mage','fire']},
   greed: {name:'Кольцо жадности', gem:'#ffd34a', base:10, step:1,   text:v=>'+'+f1(v)+'% всех монет'},
   gem:   {name:'Кольцо кристалла',gem:'#bff8ff', base:10, step:1.5,   text:v=>'+'+f1(v)+'% алмазов'},
-  time:  {name:'Кольцо времени',  gem:'#e8e0d0', base:1,  step:0.15,  text:v=>'+'+f1(v)+' сек на босса'},
+  time:  {name:'Кольцо времени',  gem:'#e8e0d0', base:.3, step:.05,  text:v=>'+'+f1(Math.min(4,v))+' сек на босса (макс. 4)'},
   hunter:{name:'Кольцо охотника', gem:'#2f8f6a', base:11, step:1.6,   text:v=>'+'+f1(v)+'% урона по боссам'}
 };
 const BOSS_RINGS = ['auto','power','cdmg','cch','greed','gem','time','hunter'];
@@ -142,28 +142,29 @@ function migrate() {
   Object.keys(old).forEach(k => { if (!RINGS[k] || !old[k]) return; S.rings[k] = typeof old[k]==='number' ? {l:old[k],s:1,d:0} : old[k];
     if (!S.equip.includes(k) && S.equip.length < S.slots) S.equip.push(k); });
   S.best = Math.max(S.best, S.won ? 10 : S.stage-1);
-  if (!CHAPTERS[S.chapter]) S.chapter = 0;
 }
 migrate();
 const save = () => { try { localStorage.setItem('darkdungeon', JSON.stringify(S)); } catch(e) {} };
 
 // ===== ФОРМУЛЫ =====
-const cost = l => PRICES[l-1] || Math.round(8*(1+0.35*(l-1)));
+const cost = l => PRICES[l-1] || Math.round(8*(1+0.35*(l-1))*(l>50?1+(l-50)*.08:1));
 const ringVal = (k, r) => (RINGS[k].base + RINGS[k].step*(r.l-1)) * STAR_MULT[r.s-1];
 const ALIAS = {};
 const own = k => S.equip.includes(k) && S.rings[k] ? ringVal(k, S.rings[k]) : 0;
 const bonus = k => (ALIAS[k]||[]).reduce((s,o) => s+own(o), own(k));
 const iStar = k => STAR_MULT[((S.up&&S.up[k]||{}).s||1)-1];
-const petBonus = () => S.petOn && S.items.pet ? (12+2.5*(S.items.pet-1))*iStar('pet') : 0;
-const petHit = () => (.3+.04*(S.items.pet-1))*iStar('pet');
-const staffHit = () => (15+1.5*(S.items.staff-1))*iStar('staff');
-const passive = () => damage()*.025*((S.pas||1)-1);
+const itemL = l => l<=10 ? l : 10+(l-10)*.4;
+const petBonus = () => S.petOn && S.items.pet ? (12+2.5*(itemL(S.items.pet)-1))*iStar('pet') : 0;
+const petHit = () => (.3+.04*(itemL(S.items.pet)-1))*iStar('pet');
+const staffHit = () => (15+1.5*(itemL(S.items.staff)-1))*iStar('staff');
+const pasK = l => .025*(Math.min(l,50)-1) + .008*Math.max(0,l-50);
+const passive = () => damage()*pasK(S.pas||1)*(1+bonus('ghost')/100);
 const dmgAt = l => 3*(1+0.23*(l-1)) * (1+bonus('power')/100) * (1+petBonus()/100) * (S.amulet?1.1:1) * (S.ch2?2.5:1) * (1+gearDmg()/100) * wrathMult();
 const damage = () => dmgAt(S.lvl);
 let wrathMult = () => 1;
-function gearDmg() { const l = k => S.gearOn&&S.gearOn[k]&&S.gear[k]||0; return (l('weapon')?6+3*l('weapon'):0)+(l('weapon2')?18+6*l('weapon2'):0); }
+function gearDmg() { const l = k => gearEff(k); return (l('weapon')?6+3*l('weapon'):0)+(l('weapon2')?18+6*l('weapon2'):0); }
 const chanceAt = l => Math.min(100, 5+0.6*(l-1)+bonus('cch'));
-const critAt = l => 150+3*(l-1)+bonus('cdmg')+(S.gearOn&&S.gearOn.bracers&&S.gear.bracers?8+4*S.gear.bracers:0)+(S.gearOn&&S.gearOn.bracers2&&S.gear.bracers2?(8+4*S.gear.bracers2)*1.6:0);
+const critAt = l => 150+3*(l-1)+bonus('cdmg')+(gearEff('bracers')?8+4*gearEff('bracers'):0)+(gearEff('bracers2')?(8+4*gearEff('bracers2'))*1.6:0);
 const ringCost = l => Math.round(20*(1+0.5*(l-1)));
 const itemCost = l => Math.round(40*(1+0.5*(l-1)));
 const amuletCost = () => Math.round(cost(S.lvl)*3.5);
@@ -178,7 +179,7 @@ function spawn() {
   const d = boss ? ch.bosses[(S.stage-1)%ch.bosses.length] : pick(rare ? ch.rare : ch.common);
   const hp = Math.round(d[1]*2*ch.hp*Math.pow(1.25,S.stage-1));
   mob = {name:d[0], base:d[1], rarity:d[2], type:d[3], hp, max:hp, boss, look:rnd(0,7)};
-  timeLeft = boss ? BOSS_TIME+bonus('time') : 0;
+  timeLeft = boss ? BOSS_TIME+Math.min(4,bonus('time')) : 0;
   save(); ui();
 }
 
@@ -216,18 +217,20 @@ function kill() {
   r *= ch.coin * (1+bonus('greed')/100) * (m.type==='slug'||m.type==='slime' ? 1+bonus('slime')/100 : 1);
   r = Math.max(1, Math.round(r));
   let gems = 0;
-  if (m.type==='dgolem') gems = rnd(1,3) + Math.floor((S.stage-1)/4) + S.chapter*2;
-  if (m.boss) gems = 1 + S.chapter;
+  if (m.type==='dgolem') gems = rnd(2,5) + Math.floor((S.stage-1)/4) + S.chapter*2;
+  else if (!m.boss && Math.random()<.015) gems = 1;
+  else if (!m.boss && S.chapter===1 && m.rarity===2 && Math.random()<.18) gems = rnd(1,3);
+  if (m.boss) gems = 1 + S.chapter + (S.chapter ? Math.floor(S.stage/3) : 0);
   gems = Math.round(gems*(1+bonus('gem')/100));
   S.coins += r; S.gems += gems; sfxCoins(r);
   for (let i=0;i<Math.min(r,14)+Math.min(gems,8);i++) drops.push({gem:i>=Math.min(r,14), x:90, y:170, vx:Math.random()*120-60, vy:-60-Math.random()*90, t:1.2});
   texts.push({x:90, y:100, t:1.2, s:'+'+r+' монет', c:'#ffd34a'});
   if (gems) texts.push({x:90, y:114, t:1.4, s:'+'+gems+' алмазов', c:'#7ff0ff'});
   const loot = [];
-  Object.keys(ITEMS).forEach(k => { if (ITEMS[k].from.includes(m.type) && Math.random() < (m.boss?BOSS_DROP:ITEM_DROP)) loot.push(addItem(k)); });
+  Object.keys(ITEMS).forEach(k => { if (ITEMS[k].from.includes(m.type) && Math.random() < (m.boss?BOSS_DROP:ITEM_DROP)*luck()) loot.push(addItem(k)); });
   Object.keys(RINGS).forEach(k => { const f = RINGS[k].from;
     const chance = m.boss ? (BOSS_RINGS.includes(k) || f.includes(m.type) ? BOSS_DROP : 0) : (f && f.includes(m.type) ? ITEM_DROP : 0);
-    if (Math.random() < chance) loot.push(addRing(k)); });
+    if (Math.random() < chance*luck()) loot.push(addRing(k)); });
   checkAch();
   if (!m.boss) { S.floor++; if (loot.length) texts.push({x:90,y:128,t:2.5,s:loot[0],c:'#d9a8ff'}); spawn(); return; }
   let msg = 'Босс повержен!<br>+'+r+' монет, +'+gems+' алмазов' + loot.map(s=>'<br>💍 '+s).join('');
@@ -355,7 +358,7 @@ text.addEventListener('click', e => {
   if (a==='merge' && r.s<5 && r.d>=STAR_NEED[r.s-1]) { r.d-=STAR_NEED[r.s-1]; r.s++; sfxCoins(7); }
   if (a==='dup' && S.gems>=DUP_PRICE) { S.gems-=DUP_PRICE; r.d++; sfxCoins(3); }
   if (a==='use') S[k+'On'] = !S[k+'On'];
-  if (a==='iup' && S.items[k]<10 && S.coins>=itemCost(S.items[k])) { S.coins-=itemCost(S.items[k]); S.items[k]++; sfxCoins(3); }
+  if (a==='iup' && S.items[k]<ITEM_MAX && S.coins>=itemCost(S.items[k])) { S.coins-=itemCost(S.items[k]); S.items[k]++; sfxCoins(3); }
   if (a==='amu' && S.coins>=amuletCost()) { S.coins-=amuletCost(); S.amulet=true; }
   if (a==='mute') S.mute = !S.mute;
   if (a==='ch') { // у каждой главы свой прогресс
@@ -367,7 +370,7 @@ text.addEventListener('click', e => {
 invBtn.onclick = () => openView('inv'); shopBtn.onclick = () => openView('shop'); menuBtn.onclick = ava.onclick = () => openView('menu');
 
 function setBtn(el, html, off) { if (el.dataset.h!==html) { el.dataset.h = html; el.innerHTML = html; } el.disabled = off; }
-const STATS = [['up','lvl','⚔ Урон',l=>dmgAt(l).toFixed(1)],['upc','critC','🎯 Шанс',l=>f1(chanceAt(l))+'%'],['upd','critD','💥 Крит',l=>'×'+(critAt(l)/100).toFixed(2)],['upp','pas','☠ Пассив',l=>(damage()*.025*(l-1)).toFixed(1)+'/с']];
+const STATS = [['up','lvl','⚔ Урон',l=>dmgAt(l).toFixed(1)],['upc','critC','🎯 Шанс',l=>f1(chanceAt(l))+'%'],['upd','critD','💥 Крит',l=>'×'+(critAt(l)/100).toFixed(2)],['upp','pas','☠ Пассив',l=>(damage()*pasK(l)*(1+bonus('ghost')/100)).toFixed(1)+'/с']];
 function ui() {
   pos.textContent = 'Эт. '+S.stage+'-'+S.floor; coins.textContent = S.coins; gemsEl.textContent = S.gems; dmg.textContent = '⚔'+damage().toFixed(1);
   STATS.forEach(([id,key,title,val]) => { const l = S[key], max = l>=MAX_LVL;
@@ -574,14 +577,14 @@ const nick = () => { const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user
 
 // ---------- экипировка ----------
 const GEAR = {
-  armor:  {slot:'Доспех', name:'Ледяной доспех', col:'#7fd8ff', text:l=>'замораживает таймер босса на '+l+' с (один раз за бой)', from:'ледяной голем', mobs:['igolem'], p:.04},
+  armor:  {slot:'Доспех', name:'Ледяной доспех', col:'#7fd8ff', text:l=>'замораживает таймер босса на '+f1(l)+' с (один раз за бой)', from:'ледяной голем', mobs:['igolem'], p:.04},
   helmet: {slot:'Шлем', name:'Шлем стража', col:'#aeb8c8', text:l=>'+'+(5+3*l)+'% урона по боссам', from:'боссы', mobs:['boss'], p:.08},
   bracers:{slot:'Наручи', name:'Наручи костей', col:'#d8d4c0', text:l=>'+'+(8+4*l)+'% крит. урона', from:'скелет, тролль', mobs:['skel','troll'], p:.02},
   boots:  {slot:'Ботинки', name:'Ботинки бродяги', col:'#a8703a', text:l=>'+'+(5+3*l)+'% монет', from:'крыса, паучок', mobs:['rat','spider'], p:.02}
 };
-const lv = k => S.gearOn[k] && S.gear[k] ? S.gear[k] : 0;
+const lv = k => gearEff(k);
 // сила слота: предмет второй главы в 1.6 раза сильнее (доспех: на секунду дольше)
-const gl = k => k==='armor' ? (lv('armor2') ? 1+lv('armor2') : lv('armor')) : (GEAR[k+'2'] && lv(k+'2') ? ((k==='helmet'?5+3*lv(k+'2'):5+3*lv(k+'2'))*1.6-5)/3 : lv(k));
+const gl = k => k==='armor' ? (lv('armor2') ? 1+freezeSec('armor2') : freezeSec('armor')) : (GEAR[k+'2'] && lv(k+'2') ? ((k==='helmet'?5+3*lv(k+'2'):5+3*lv(k+'2'))*1.6-5)/3 : lv(k));
 const gearCost = l => 120*l;
 function gearIcon(c, k) {
   const col = GEAR[k].col; const base = k.replace('2','');
@@ -623,7 +626,7 @@ buffReady = true;
 AB.rich.t = l => 'монеты ×'+(1.5+.125*(l-1)).toFixed(2)+' со следующих '+richCount(l)+' врагов';
 function useAb(k) {
   if (paused || !abOpen(k) || cds[k] > 0) return;
-  const l = abl(k); cds[k] = AB[k].cd;
+  const l = abl(k); cds[k] = AB[k].cd*(1-Math.min(40,bonus('toll'))/100);
   if (k==='wrath') buff.wrath = 3+.5*(l-1);
   if (k==='rich') richLeft = richCount(l);
   if (k==='carnage') buff.carnage = 2;
@@ -636,7 +639,7 @@ function useAb(k) {
 Object.assign(ACH, {
   sw1:{name:'Слайдер новичок', text:'500 слайдов'}, sw2:{name:'Слайдер опытный', text:'1500 слайдов'}, sw3:{name:'Слайдер профи', text:'5000 слайдов'},
   r3:{name:'Ой, блестяшка', text:'Прокачать любое кольцо до 3★'}, r5:{name:'Потрясающе!', text:'Прокачать любое кольцо до 5★'},
-  quick:{name:'Мелочь', text:'Убить босса быстрее чем за 5 секунд'}, friend:{name:'Друг человека', text:'Прокачать питомца до максимального уровня'}
+  quick:{name:'Мелочь', text:'Убить босса быстрее чем за 5 секунд'}, friend:{name:'Друг человека', text:'Прокачать любого компаньона до 25 уровня'}
 });
 const oldAchIcon = achIcon;
 achIcon = function(c, k) {
@@ -663,7 +666,7 @@ checkAch = function() {
   if (S.swipes >= 500) unlockAch('sw1'); if (S.swipes >= 1500) unlockAch('sw2'); if (S.swipes >= 5000) unlockAch('sw3');
   const st = Object.values(S.rings).map(r => r.s);
   if (st.some(s => s>=3)) unlockAch('r3'); if (st.some(s => s>=5)) unlockAch('r5');
-  if (S.fast) unlockAch('quick'); if (S.items.pet >= 10) unlockAch('friend');
+  if (S.fast) unlockAch('quick'); if (S.items.pet >= ITEM_MAX || S.gear && (S.gear.spider >= ITEM_MAX || S.gear.candle >= ITEM_MAX)) unlockAch('friend');
 };
 const oldUnlock = unlockAch;
 unlockAch = function(k) { if (!S.ach[k]) sfxAch(); oldUnlock(k); };
@@ -705,7 +708,7 @@ spawn = function() {
   oldSpawn();
   if (mob.type==='boss') return;
   if (mob.boss) { const m = 1.2 + .12*(S.stage-1); mob.hp = mob.max = Math.round(mob.max*m); timeLeft += 0; }
-  else if (mob.type==='dgolem' && Math.random()<.5) { Object.assign(mob, {name:'Голем', type:'golem', base:50}); mob.hp = mob.max = Math.round(100*Math.pow(1.25,S.stage-1)*CHAPTERS[S.chapter].hp); }
+  else if (!mob.boss && Math.random()<.045) { Object.assign(mob, {name:'Алмазный голем', type:'dgolem', base:75, rarity:2}); mob.hp = mob.max = Math.round(150*Math.pow(1.25,S.stage-1)*CHAPTERS[S.chapter].hp); }
   froze = false; freeze = 0; bossT = 0;
 };
 const oldDeal = deal;
@@ -724,8 +727,8 @@ kill = function() {
   if (m.boss && t < 5) S.fast = true;
   const got = [];
   Object.keys(GEAR).forEach(k => { const G = GEAR[k];
-    if ((G.mobs.includes(m.type) || (m.boss && G.mobs.includes('boss'))) && Math.random() < G.p) {
-      if (!S.gear[k]) { S.gear[k] = 1; S.gearOn[k] = slotFree(k); got.push('НОВОЕ: '+G.name); } else { S.coins += 60; got.push(G.name+': дубликат, +60 монет'); } } });
+    if ((G.mobs.includes(m.type) || (m.boss && G.mobs.includes('boss'))) && Math.random() < G.p*luck()) {
+      if (!S.gear[k]) { S.gear[k] = 1; S.gearOn[k] = slotFree(k); got.push('НОВОЕ: '+G.name); } else { gu(k).d++; got.push(G.name+' (дубликат)'); } } });
   const pre = S.coins;
   oldKill();
   const extra = Math.round((S.coins-pre)*(mult-1));
@@ -766,13 +769,13 @@ const db = async (path, method, body) => { const r = await fetch(FIREBASE_URL.re
 const clanKey = s => encodeURIComponent(s.trim().toLowerCase().replace(/[.#$\[\]\/]/g,'').slice(0,20));
 let net = {top:null, clan:null, err:''};
 function raidSync() { if (S.raid.week !== week()) S.raid = {week:week(), dmg:0, claimed:false}; }
-async function pushScore() { if (!FIREBASE_URL) return; try { await db('players/'+S.pid,'PUT',{name:nick(), score:(S.won?1000:0)+S.best*10+(S.won?0:S.floor), stage:S.stage, floor:S.floor, won:!!S.won, clan:S.clan}); } catch(e) {} }
+async function pushScore() { if (!FIREBASE_URL) return; try { await db('players/'+S.pid,'PUT',scoreRow()); } catch(e) {} }
 setInterval(pushScore, 60000); setTimeout(pushScore, 3000);
 async function loadNet(v) {
   if (!FIREBASE_URL) return;
   try {
     if (v==='top') { await pushScore(); net.top = Object.values(await db('players') || {}).sort((a,b) => b.score-a.score).slice(0,30); }
-    if (v==='clan' && S.clan) net.clan = await db('clans/'+S.clan) || {};
+    if ((v==='clan'||v==='contrib') && S.clan) net.clan = await db('clans/'+S.clan) || {};
     net.err = '';
   } catch(e) { net.err = 'Нет связи с сервером'; }
   if (view===v) show(VIEWS[v]()), view = v;
@@ -782,7 +785,7 @@ function startRaid() {
   raidSync(); ok.onclick();
   back = {stage:S.stage, floor:S.floor};
   mob = {name:'РЕЙД: ПОЖИРАТЕЛЬ', base:250, rarity:2, type:'fire', hp:1e9, max:1e9, boss:true, raid:true, done:0};
-  timeLeft = 30 + bonus('time'); froze = false; bossT = 0;
+  timeLeft = 30 + Math.min(4,bonus('time')); froze = false; bossT = 0;
 }
 async function endRaid() {
   const dmgDone = Math.round(1e9 - mob.hp); mob.raid = false; raidSync(); S.raid.dmg += dmgDone; spawn();
@@ -799,12 +802,12 @@ let tab = 'gear';
 const gic = k => '<canvas width="16" height="16" data-g="'+k+'"></canvas>';
 const oldPaint = paint;
 paint = function() { oldPaint(); text.querySelectorAll('[data-g]').forEach(c => gearIcon(c, c.dataset.g)); text.querySelectorAll('[data-ch]').forEach(c => chestIcon(c, +c.dataset.ch)); };
-const itemText = (k,l,s) => k==='pet' ? '+'+f1((12+2.5*(l-1))*STAR_MULT[s-1])+'% урона, укус '+Math.round((.3+.04*(l-1))*STAR_MULT[s-1]*100)+'% урона раз в 2 с' : 'залп 5 с: '+f1((15+1.5*(l-1))*STAR_MULT[s-1])+'% урона каждые 0.5 с';
+const itemText = (k,l,s) => (l=itemL(l), k==='pet') ? '+'+f1((12+2.5*(l-1))*STAR_MULT[s-1])+'% урона, укус '+Math.round((.3+.04*(l-1))*STAR_MULT[s-1]*100)+'% урона раз в 2 с' : 'залп 5 с: '+f1((15+1.5*(l-1))*STAR_MULT[s-1])+'% урона каждые 0.5 с';
 function companionCard(k) {
   const l = S.items[k], u = S.up[k], it = ITEMS[k], slot = k==='pet'?'Компаньон':'Оружие';
   if (!l) return card(k, '<b>'+slot+': '+it.name+'</b><br>не найдено', true);
-  return card(k, '<b>'+slot+': '+it.name+'</b><br><span class="st">'+stars(u.s)+'</span><br>ур. '+l+'/10: '+itemText(k,l,u.s)+'<br>Дубликаты: '+u.d+(u.s<5?'/'+STAR_NEED[u.s-1]:'')+
-    btn('use:'+k, S[k+'On']?'Снять':'Надеть') + (l<10?btn('iup:'+k,'Улучшить: '+itemCost(l)+' монет',S.coins<itemCost(l)):'') + (u.s<5?btn('imerge:'+k,'Слияние в '+(u.s+1)+'★',u.d<STAR_NEED[u.s-1]):''));
+  return card(k, '<b>'+slot+': '+it.name+'</b><br><span class="st">'+stars(u.s)+'</span><br>ур. '+l+'/'+ITEM_MAX+': '+itemText(k,l,u.s)+'<br>Дубликаты: '+u.d+(u.s<5?'/'+STAR_NEED[u.s-1]:'')+
+    btn('use:'+k, S[k+'On']?'Снять':'Надеть') + (l<ITEM_MAX?btn('iup:'+k,'Улучшить: '+itemCost(l)+' монет',S.coins<itemCost(l)):'') + (u.s<5?btn('imerge:'+k,'Слияние в '+(u.s+1)+'★',u.d<STAR_NEED[u.s-1]):''));
 }
 const ringView = VIEWS.inv;
 VIEWS.inv = function() {
@@ -815,14 +818,14 @@ VIEWS.inv = function() {
   const slotCell = (name, list, item) => { const o = list.find(lv); return cell(name, o?gic(o):S[item+'On']&&S.items[item]?ic(item):'<i>—</i>'); };
   h += wallet() + '<div class="doll">' + g('helmet') + g('armor') + g('bracers') + g('boots') + slotCell('Оружие',['weapon','weapon2'],'staff') + slotCell('Компаньон',['spider','candle'],'pet') + '</div>';
   Object.keys(GEAR).forEach(k => { const G = GEAR[k], l = S.gear[k];
-    h += '<div class="ring'+(l?'':' no')+'">'+gic(k)+'<div><b>'+G.slot+': '+G.name+'</b><br>'+(l ? 'ур. '+l+'/5: '+G.text(l)+btn('geq:'+k,S.gearOn[k]?'Снять':'Надеть')+(l<5?btn('gup:'+k,'Улучшить: '+gearCost(l)+' монет',S.coins<gearCost(l)):'') : 'выпадает: '+G.from+'<br>'+G.text(1))+'</div></div>'; });
+    h += gearCard(k); });
   return h + companionCard('staff') + companionCard('pet');
 };
 const oldShop = VIEWS.shop;
 VIEWS.shop = () => { let i = 0; return oldShop().replace(/<i style="background:[^"]*"><\/i>/g, () => '<canvas width="24" height="24" data-ch="'+(i++)+'"></canvas>'); };
 VIEWS.menu = function() {
   let h = '<b>'+nick()+'</b><br>Урон '+damage().toFixed(1)+' · пассивный '+passive().toFixed(1)+'/с<br>Слайдов: '+S.swipes+wallet();
-  h += btn('go:ab','⚡ Способности') + btn('go:ach','🏆 Достижения') + btn('go:exp','🧭 Экспедиции') + btn('go:clan','⚔ Клан и рейд') + btn('go:top','📜 Лидерборд') + '<br><br><b>Главы</b>';
+  h += btn('go:promo','🎁 Промокоды') + btn('go:ab','⚡ Способности') + btn('go:ach','🏆 Достижения') + btn('go:exp','🧭 Экспедиции') + btn('go:clan','⚔ Клан и рейд') + btn('go:top','📜 Лидерборд') + '<br><br><b>Главы</b>';
   CHAPTERS.forEach((c,i) => h += btn('ch:'+i, c.name+(i===S.chapter?' ✔':i&&!S.ch2?' 🔒 пройдите главу 1':''), i===S.chapter||(i>0&&!S.ch2)));
   if (CHAPTERS.length===1) h += '<small>Новые главы скоро</small>';
   h += btn('amu', S.amulet?'Амулет +10% куплен':(S.best<4&&!S.won?'Амулет: с этапа 5':'Амулет +10% урона: '+amuletCost()), S.amulet||(S.best<4&&!S.won)||S.coins<amuletCost());
@@ -846,7 +849,7 @@ VIEWS.clan = () => { raidSync(); let h = '<b>Клан и рейдовый бос
   h += '<br><br><b>Пожиратель (неделя)</b><br>'+Math.max(0,RAID_HP-total)+' / '+RAID_HP+' HP<br>'+list.map((r,i) => (i+1)+'. '+String(r.name).replace(/[<>&]/g,'')+' — '+(+r.dmg||0)).join('<br>');
   h += btn('raid','Атаковать (30 с)', total>=RAID_HP) + btn('rclaim', S.raid.claimed?'Награда получена':'Награда: 500 монет и 15 алмазов', S.raid.claimed||total<RAID_HP||!S.raid.dmg);
   return h+'<br><small>'+net.err+'</small>'+btn('go:menu','Назад'); };
-VIEWS.top = () => '<b>Лидерборд</b>' + (!FIREBASE_URL ? needServer : !net.top ? '<br>'+(net.err||'Загрузка…') : net.top.map((p,i) => '<div class="ring"><div><b>'+(i+1)+'. '+String(p.name).replace(/[<>&]/g,'')+'</b><br>'+(p.won?'Глава 1 пройдена':'Этап '+(+p.stage)+', этаж '+(+p.floor))+'</div></div>').join('')) + btn('go:menu','Назад');
+VIEWS.top = () => '<b>Лидерборд</b>' + (!FIREBASE_URL ? needServer : !net.top ? '<br>'+(net.err||'Загрузка…') : net.top.map((p,i) => '<div class="ring"><div><b>'+(i+1)+'. '+String(p.name).replace(/[<>&]/g,'')+'</b><br>'+(p.ch==2?'📍 Глава 2 · этап '+(+p.stage)+', этаж '+(+p.floor)+(p.won?' · пройдена':''):p.won?'📍 Глава 1 пройдена':'📍 Глава 1 · этап '+(+p.stage)+', этаж '+(+p.floor))+'</div></div>').join('')) + btn('go:menu','Назад');
 text.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const [a,k] = b.dataset.a.split(':'); let v = view;
@@ -855,7 +858,7 @@ text.addEventListener('click', e => {
   if (a==='tab') tab = k;
   else if (a==='go') { v = k; }
   else if (a==='geq') { if (!S.gearOn[k]) equipOnly(k); S.gearOn[k] = !S.gearOn[k]; }
-  else if (a==='gup' && S.gear[k]<5 && S.coins>=gearCost(S.gear[k])) { S.coins -= gearCost(S.gear[k]); S.gear[k]++; sfxCoins(4); }
+  else if (a==='gup' && S.gear[k]<ITEM_MAX && S.coins>=gearCost(S.gear[k])) { S.coins -= gearCost(S.gear[k]); S.gear[k]++; sfxCoins(4); }
   else if (a==='imerge') { const u = S.up[k]; if (u.s<5 && u.d>=STAR_NEED[u.s-1]) { u.d -= STAR_NEED[u.s-1]; u.s++; sfxCoins(7); } }
   else if (a==='abup') { const l = abl(k), c = abCost(l); if (l<5 && S.coins>=c.c && S.gems>=c.g) { S.coins-=c.c; S.gems-=c.g; S.ab[k]=l+1; sfxCoins(4); } }
   else if (a==='send' && !S.exp) { const x = EXP[+k]; S.exp = {end:Date.now()+x.h*3600000, pay:expPay(x), g:x.g||0}; }
@@ -937,10 +940,6 @@ const oldEffects = effects;
 effects = function(t, dt) {
   fog(t, 222, 9, .45, 120); fog(t, 242, -6, .35, 150);
   const keep = g.fillRect; oldEffects(t, dt);
-  if (richLeft > 0) for (let i=0;i<8;i++) R((i*43)%170+5, (t*50+i*37)%200+50, 3, 4, '#ffcf3a');
-  if (buff.wrath > 0) { g.strokeStyle = '#ffe86a'; g.lineWidth = 2; for (let i=0;i<4;i++) { let x = 20+i*47, y = 50; g.beginPath(); g.moveTo(x,y); for (let j=0;j<5;j++) { x += Math.sin(t*30+i*7+j*3)*9; y += 14; g.lineTo(x,y); } if (Math.sin(t*14+i*2)>.5) g.stroke(); } }
-  if (buff.god > 0 && S.petOn && S.items.pet) { R(26,214,4,2,'#ff2a2a'); R(38,214,4,2,'#ff2a2a'); R(20,205,3,6,'#ff2a2a'); }
-  if (meteor > 0) { const q = 1-meteor/.6, x = 170-80*q, y = -10+170*q; for (let i=5;i>0;i--) disc(Math.round(x+i*7),Math.round(y-i*14),12-i*2,i%2?'#d8321a':'#ff7a1f'); disc(Math.round(x),Math.round(y),13,'#ffb02e'); disc(Math.round(x),Math.round(y),7,'#fff2a8'); }
   if (freeze > 0) { g.globalAlpha = .18; R(0,0,180,260,'#9fe8ff'); g.globalAlpha = 1; }
 };
 // новый посох
@@ -1031,7 +1030,7 @@ CHAPTERS[0].bosses.push(['КОРОЛЬ ТРОЛЛЕЙ',260,2,'v_king']);
 
 // ---------- вторая глава ----------
 const M2 = (n,hp,r,t) => [n,hp,r,t];
-CHAPTERS.push({name:'Глава 2: Склеп', coin:2.2, hp:6,
+CHAPTERS.push({name:'Глава 2: Склеп', coin:3.5, hp:20,
   common:[M2('Скелет-танк',28,1,'c2_tank'),M2('Скелет-лучник',14,1,'c2_archer'),M2('Скелет-маг',16,1,'c2_mage'),M2('Скелет-воин',20,1,'c2_warrior'),M2('Скелет-воришка',12,1,'c2_thief'),
     M2('Зомби-драугр',26,1,'c2_draugr1'),M2('Драугр-копейщик',22,1,'c2_draugr2'),M2('Драугр-мечник',24,1,'c2_draugr3'),M2('Плакальщица',20,1,'c2_weeper'),
     M2('Жук-трупоед',18,1,'c2_beetle1'),M2('Бурый трупоед',14,1,'c2_beetle2'),M2('Гнилой трупоед',12,1,'c2_beetle3'),
@@ -1039,7 +1038,7 @@ CHAPTERS.push({name:'Глава 2: Склеп', coin:2.2, hp:6,
   rare:[M2('Осуждённый',70,2,'c2_convict1'),M2('Осуждённый с петлёй',65,2,'c2_convict2'),M2('Осуждённый палач',80,2,'c2_convict3'),
     M2('Погребальный двойник',60,2,'c2_double1'),M2('Тающий двойник',60,2,'c2_double2'),M2('Грибковый носитель',85,2,'c2_fungal1'),M2('Ползущий носитель',90,2,'c2_fungal2'),
     M2('Тень склепа',60,2,'c2_shade1'),M2('Глубинная тень',70,2,'c2_shade2'),M2('Шепчущая тень',65,2,'c2_shade3'),M2('Слепой жрец',90,2,'c2_priest'),
-    M2('Плащеносец',75,2,'c2_cloak1'),M2('Летящий плащеносец',80,2,'c2_cloak2'),M2('Хор мёртвых',110,2,'c2_choir'),M2('Алмазный голем',75,2,'dgolem')],
+    M2('Плащеносец',75,2,'c2_cloak1'),M2('Летящий плащеносец',80,2,'c2_cloak2'),M2('Хор мёртвых',110,2,'c2_choir')],
   bosses:[M2('ПОГРЕБАЛЬНЫЙ КОЛОКОЛ',250,2,'c2_bell'),M2('МАТЬ КРИПТЫ',270,2,'c2_mother'),M2('СМОТРИТЕЛЬ УСЫПАЛЬНИЦЫ',290,2,'c2_warden')]});
 CHAPTERS[1].common.concat(CHAPTERS[1].rare, CHAPTERS[1].bosses).forEach(m => { if (!SIZE[m[3]]) SIZE[m[3]] = m[2]===2 ? [135,135] : [120,118]; });
 Object.assign(SIZE, {c2_beetle1:[120,100],c2_beetle2:[105,70],c2_beetle3:[100,65],c2_worm1:[125,100],c2_worm2:[90,100],c2_worm3:[100,60],c2_choir:[160,100],
@@ -1095,10 +1094,11 @@ function goChapter(i) {
 }
 let moving = false;
 function transition() {
-  moving = true; S.ch2 = true; save();
+  const reward = modal.style.display==='flex' ? text.innerHTML : '';
+  moving = true; S.ch2 = true; S.go2 = true; modal.style.display = 'none'; view = null; paused = true; save();
   portal.className = 'show'; sfxGate();
-  setTimeout(() => { goChapter(1); paused = modal.style.display==='flex'; }, 1800);
-  setTimeout(() => { portal.className = ''; moving = false; }, 5200);
+  setTimeout(() => { S.go2 = false; goChapter(1); paused = true; }, 1800);
+  setTimeout(() => { portal.className = ''; moving = false; paused = false; show((reward ? reward+'<br><br>' : '')+'<b>Вы вошли во вторую главу: СКЛЕП</b><br>Урон героя навсегда увеличен в 2,5 раза.<br>Вернуться в первую главу можно через меню.'); S.seen2 = true; save(); }, 5200);
 }
 const kill5 = kill;
 kill = function() {
@@ -1111,7 +1111,7 @@ spawn = function() {
   spawn5();
   if (mob.boss && !mob.raid) {           // новая кривая силы боссов
     const base = Math.round(mob.base*2*CHAPTERS[S.chapter].hp*Math.pow(1.25,S.stage-1));
-    mob.hp = mob.max = Math.round(base * (S.chapter===0 ? 1.4+.28*(S.stage-1) : 1.4+.09*(S.stage-1)));
+    mob.hp = mob.max = Math.round(base * (S.chapter===0 ? 1.4+.28*(S.stage-1) : 1.6+.15*(S.stage-1)));
   }
 };
 const step5 = step;
@@ -1123,7 +1123,7 @@ step = function(dt) {
   if (gl2('spider')) { spiderT += dt; if (spiderT >= (buff.god>0?.5:2)) { spiderT = 0; compAnim = .4; deal(damage()*(.2+.05*gl2('spider')), 'pet', 55, 190); } }
   if (gl2('candle')) { candleT += dt; if (candleT >= (buff.god>0?.4:1.5)) { candleT = 0; compAnim = .4; deal(damage()*(.45+.1*gl2('candle')), 'burn', 55, 180); } }
 };
-const gl2 = k => S.gearOn[k] && S.gear[k] ? S.gear[k] : 0;
+const gl2 = k => gearEff(k);
 
 // ---------- сцены ----------
 const scene2 = document.createElement('canvas'); scene2.width = 540; scene2.height = 780;
@@ -1227,7 +1227,8 @@ setInterval(() => {
 
 const ui5 = ui;
 ui = function() { ui5(); pos.textContent = 'Гл.'+(S.chapter+1)+' · '+S.stage+'-'+S.floor; };
-if (S.ch2 && !S.seen2) { S.seen2 = true; setTimeout(() => show('<b>Открыта вторая глава: СКЛЕП</b><br>Урон героя навсегда увеличен в 2,5 раза.<br>Переключать главы можно в меню в любой момент.'), 600); }
+if (!CHAPTERS[S.chapter]) S.chapter = 0;
+if (S.chapter===0 && S.ch2 && (S.go2 || (!S.seen2 && !S.prog[1]))) setTimeout(transition, 700);
 
 // ---------- отступление от босса ----------
 const fleeBtn = document.createElement('button');
@@ -1250,6 +1251,330 @@ setInterval(() => {
   if (!on) fleeArm = 0;
   fleeBtn.textContent = Date.now() < fleeArm ? 'Точно? Нажмите ещё' : '↩ Отступить';
 }, 100);
+// ================= ОБНОВЛЕНИЕ 8 =================
+// ---------- сохранения ----------
+const GSTAR = [1,1.25,1.55,1.9,2.4];
+const up8 = upgradeSave;
+upgradeSave = function() { up8(); if (!S.codes) S.codes = {}; if (!S.rd) S.rd = {day:0,diff:-1,dmg:0,tries:0,claimed:false}; if (!S.pend) S.pend = null; if (!S.total) S.total = {}; };
+upgradeSave();
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+// ---------- касания: только один палец ----------
+const fingers = new Set(); let multi = false;
+cv.addEventListener('pointerdown', e => { fingers.add(e.pointerId); if (fingers.size > 1) multi = true; if (multi) { e.stopImmediatePropagation(); swipe = null; } }, true);
+cv.addEventListener('pointermove', e => { if (multi || (swipe && swipe.id !== undefined && swipe.id !== e.pointerId)) e.stopImmediatePropagation(); }, true);
+cv.addEventListener('pointerdown', e => { if (swipe) swipe.id = e.pointerId; });
+const lift = e => { fingers.delete(e.pointerId); if (!fingers.size) multi = false; };
+['pointerup','pointercancel','lostpointercapture'].forEach(n => addEventListener(n, lift, true));
+document.addEventListener('touchend', e => { if (!e.touches.length) { fingers.clear(); multi = false; } }, true);
+document.addEventListener('touchcancel', e => { if (!e.touches.length) { fingers.clear(); multi = false; } }, true);
+document.addEventListener('touchstart', e => { if (e.touches.length > 1) { multi = true; swipe = null; } }, true);
+
+// ---------- снаряжение: 25 уровней и слияние ----------
+function gu(k) { if (!S.up[k]) S.up[k] = {s:1,d:0}; return S.up[k]; }
+function gearPow(k, l, s) {           // условный уровень силы: после 5-го растёт медленнее
+  if (k.startsWith('armor')) return l;
+  return (l<=5 ? l : 5+(l-5)*.35) * GSTAR[s-1];
+}
+function gearEff(k) { return S.gearOn && S.gearOn[k] && S.gear && S.gear[k] ? gearPow(k, S.gear[k], (S.up && S.up[k] || {}).s || 1) : 0; }
+function freezeSecAt(l, s) { return Math.min(8, (l<=5 ? l : 5+(l-5)*.1) + (s-1)*.25); }
+function freezeSec(k) { return gearEff(k) ? freezeSecAt(S.gear[k], gu(k).s) : 0; }
+function gearText(k, l, s) { return k==='armor' ? GEAR[k].text(freezeSecAt(l,s)) : k==='armor2' ? GEAR[k].text(freezeSecAt(l,s)) : GEAR[k].text(Math.round(gearPow(k,l,s)*10)/10).replace(/\d+\.\d{2,}/g, m => f1(+m)); }
+function gearCard(k) {
+  const G = GEAR[k], l = S.gear[k];
+  if (!l) return '<div class="ring no">'+gic(k)+'<div><b>'+G.slot+': '+G.name+'</b><br>выпадает: '+G.from+'<br>'+gearText(k,1,1)+'</div></div>';
+  const u = gu(k);
+  return '<div class="ring">'+gic(k)+'<div><b>'+G.slot+': '+G.name+'</b><br><span class="st">'+stars(u.s)+'</span><br>ур. '+l+'/'+ITEM_MAX+': '+gearText(k,l,u.s)+'<br>Дубликаты: '+u.d+(u.s<5?'/'+STAR_NEED[u.s-1]:'')+
+    btn('geq:'+k,S.gearOn[k]?'Снять':'Надеть') + (l<ITEM_MAX?btn('gup:'+k,'Улучшить: '+gearCost(l)+' монет',S.coins<gearCost(l)):'') + (u.s<5?btn('gmerge:'+k,'Слияние в '+(u.s+1)+'★',u.d<STAR_NEED[u.s-1]):'') + btn('gdup:'+k,'Купить дубликат: 20 алмазов',S.gems<20) + '</div></div>';
+}
+
+// ---------- уникальные кольца ----------
+Object.keys(ALIAS).forEach(k => delete ALIAS[k]);
+const cap = (k, m) => Math.min(m, bonus(k));
+function ringSet(k, base, step, text) { Object.assign(RINGS[k], {base, step, text}); }
+ringSet('abyss', 3, .25, v=>'добивает врага, если у него меньше '+f1(Math.min(15,v))+'% HP (боссы: вдвое меньше)');
+ringSet('bone', 10, 1.5, v=>'+'+f1(v)+'% к шансу выпадения колец и предметов');
+ringSet('moon', 1.5, .2, v=>f1(Math.min(15,v))+'% шанс получить алмаз с любого монстра');
+ringSet('wolf', 4, .4, v=>f1(Math.min(45,v))+'% шанс двойного удара при свайпе');
+ringSet('ghost', 8, .8, v=>'+'+f1(v)+'% к пассивному урону');
+ringSet('grave', 5, .6, v=>f1(Math.min(50,v))+'% шанс получить двойные монеты');
+ringSet('toll', 6, .6, v=>'способности перезаряжаются на '+f1(Math.min(40,v))+'% быстрее');
+function luck() { return 1+bonus('bone')/100; }
+const deal8 = deal;
+deal = function(d, kind, x, y) {
+  if (paused) return;
+  const m = mob; deal8(d, kind, x, y);
+  if (kind==='swipe' && mob===m && m.hp>0 && Math.random()*100 < cap('wolf',45)) { deal8(d, 'auto', x+18, y+14); texts.push({x:x+18,y:y-6,t:.8,s:'ДВОЙНОЙ!',c:'#ffb86a'}); }
+  const th = cap('abyss',15) * (m.boss ? .5 : 1) / 100;
+  if (th && mob===m && !m.raid && m.hp>0 && m.hp < m.max*th) { texts.push({x:90,y:80,t:1,s:'КАЗНЬ БЕЗДНЫ',c:'#b98aff'}); m.hp = 0; kill(); }
+};
+const kill8 = kill;
+kill = function() {
+  if (mob.raid) return;
+  const before = S.coins;
+  kill8();
+  const got = S.coins - before;
+  if (got > 0 && Math.random()*100 < cap('grave',50)) { S.coins += got; texts.push({x:90,y:74,t:1.4,s:'ДВОЙНАЯ ДОБЫЧА +'+got,c:'#c8e86a'}); }
+  if (Math.random()*100 < cap('moon',15)) { S.gems++; texts.push({x:90,y:128,t:1.4,s:'+1 лунный алмаз',c:'#dfe4ff'}); }
+  save();
+};
+
+// ---------- рейд: новый босс каждый день, 4 сложности ----------
+const RAIDS = [
+  {n:'Обычный', hp:20000,   c:500,   g:10},
+  {n:'Сложный', hp:150000,  c:2500,  g:25},
+  {n:'Кошмар',  hp:900000,  c:10000, g:60},
+  {n:'Бездна',  hp:5000000, c:40000, g:150}
+];
+const RAID_TRIES = 3, RANK = [2,1.6,1.3];
+const rankMult = i => RANK[i] || 1;
+const dayNum = () => Math.floor((Date.now()+3*3600000)/86400000);        // смена в 00:00 по Москве
+raidSync = function() {
+  const d = dayNum();
+  if (S.rd.day === d) return;
+  if (S.rd.dmg > 0 && !S.rd.claimed) S.pend = {day:S.rd.day, diff:S.rd.diff, dmg:S.rd.dmg, clan:S.clan};
+  S.rd = {day:d, diff:-1, dmg:0, tries:0, claimed:false};
+};
+const clean = s => String(s).replace(/[<>&"]/g,'').slice(0,20);
+function raidRows(data, r) {
+  const src = data && data.day && data.day[r.day] && data.day[r.day]['d'+r.diff];
+  const rows = Object.assign({}, src);
+  if (r.dmg) rows[S.pid] = {name:nick(), dmg:r.dmg};
+  return Object.entries(rows).map(([id,v]) => ({id, name:clean(v.name), dmg:+v.dmg||0})).sort((a,b) => b.dmg-a.dmg);
+}
+const sum = l => l.reduce((s,r) => s+r.dmg, 0);
+const reward = (diff, i) => ({c:Math.round(RAIDS[diff].c*rankMult(i)), g:Math.round(RAIDS[diff].g*rankMult(i))});
+startRaid = function() {
+  raidSync(); const r = S.rd;
+  if (r.diff<0 || r.tries>=RAID_TRIES) return;
+  ok.onclick(); r.tries++;
+  mob = {name:'РЕЙД: '+RAIDS[r.diff].n.toUpperCase(), base:250, rarity:2, type:'fire', hp:1e9, max:1e9, boss:true, raid:true, done:0, day:r.day};
+  timeLeft = 30 + Math.min(4,bonus('time')); froze = false; freeze = 0; bossT = 0; save();
+};
+endRaid = async function() {
+  const done = Math.round(1e9 - mob.hp), day = mob.day; mob.raid = false; raidSync(); spawn();
+  if (S.rd.day !== day) return show('<b>Рейд окончен</b><br>Наступил новый день, появился новый босс.');
+  const r = S.rd; r.dmg += done; S.total[S.clan||'solo'] = (S.total[S.clan||'solo']||0) + done; save();
+  show('<b>Рейд окончен</b><br>Урон за бой: '+done+'<br>Ваш вклад сегодня: '+r.dmg+'<br>Попыток осталось: '+(RAID_TRIES-r.tries));
+  if (FIREBASE_URL && S.clan) { try {
+    await db('clans/'+S.clan+'/day/'+r.day+'/d'+r.diff+'/'+S.pid, 'PUT', {name:nick(), dmg:r.dmg});
+    await db('clans/'+S.clan+'/total/'+S.pid, 'PUT', {name:nick(), dmg:S.total[S.clan]});
+  } catch(e) { net.err = 'Урон не отправился: нет связи'; } }
+};
+let claiming = false;
+async function claimRaid(which) {
+  if (claiming) return; claiming = true;
+  try {
+    raidSync(); const r = which==='pend' ? S.pend : S.rd;
+    if (!r || r.claimed || r.diff<0 || !r.dmg) return;
+    let data = null; const clan = which==='pend' ? r.clan : S.clan;
+    if (FIREBASE_URL && clan) data = await db('clans/'+clan) || {};
+    const list = raidRows(data, r);
+    if (sum(list) < RAIDS[r.diff].hp) { if (which==='pend') S.pend = null; return; }
+    if (r.claimed || (which==='pend' && S.pend!==r)) return;
+    const i = list.findIndex(x => x.id===S.pid), w = reward(r.diff, i);
+    r.claimed = true; if (which==='pend') S.pend = null; S.coins += w.c; S.gems += w.g; sfxCoins(7); save(); ui();
+    show('<b>Награда за рейд</b><br>Ваше место по урону: '+(i+1)+'<br>+'+w.c+' монет<br>+'+w.g+' алмазов');
+  } catch(e) { net.err = 'Нет связи с сервером'; if (view==='clan') openView('clan'); }
+  finally { claiming = false; save(); }
+}
+const medal = i => ['🥇','🥈','🥉'][i] || (i+1)+'.';
+VIEWS.clan = () => {
+  raidSync(); const r = S.rd; let h = '<b>Клан и рейдовый босс</b>';
+  if (!FIREBASE_URL) h += needServer;
+  else if (!S.clan) h += '<input id="cname" maxlength="20" placeholder="Название клана">' + btn('join','Создать или вступить') + '<small>Без клана можно сражаться в одиночку.</small>';
+  else h += '<br>Клан: <b>'+clean(decodeURIComponent(S.clan))+'</b>'+btn('go:contrib','📊 Вклады клана')+btn('leave','Выйти из клана');
+  h += '<br><br><b>Босс дня</b><br><small>Новый каждый день в 00:00 МСК · '+RAID_TRIES+' попытки по 30 с</small>';
+  if (S.pend) h += btn('rpend','Проверить награду за прошлый рейд');
+  if (r.diff<0) {
+    h += '<br>Выберите сложность (до завтра не меняется):';
+    RAIDS.forEach((d,i) => { const t = sum(raidRows(net.clan, {day:r.day, diff:i, dmg:0})); h += btn('rdiff:'+i, d.n+' · '+d.hp.toLocaleString('ru')+' HP<br><small>от '+d.c.toLocaleString('ru')+' монет и '+d.g+' алм.'+(t?' · уже бьют: '+Math.round(t/d.hp*100)+'%':'')+'</small>'); });
+  } else {
+    const d = RAIDS[r.diff], list = raidRows(net.clan, r), total = sum(list), dead = total>=d.hp, me = list.findIndex(x => x.id===S.pid);
+    h += '<br><b>'+d.n+'</b>: '+Math.max(0,d.hp-total).toLocaleString('ru')+' / '+d.hp.toLocaleString('ru')+' HP<br>';
+    h += list.slice(0,5).map((x,i) => medal(i)+' '+x.name+' — '+x.dmg.toLocaleString('ru')).join('<br>') || 'Пока никто не атаковал';
+    h += btn('raid', 'Атаковать (осталось '+(RAID_TRIES-r.tries)+')', dead || r.tries>=RAID_TRIES);
+    const w = reward(r.diff, me<0?9:me);
+    h += btn('rget', r.claimed ? 'Награда получена' : 'Награда: '+w.c.toLocaleString('ru')+' монет и '+w.g+' алм.', r.claimed || !dead || !r.dmg);
+    if (!r.dmg && !r.tries) h += btn('rdiff:-1','Сменить сложность');
+  }
+  h += '<br><small>Награда по местам: 🥇 ×2 · 🥈 ×1,6 · 🥉 ×1,3 · остальные ×1</small><br><small>'+net.err+'</small>';
+  if (FIREBASE_URL && S.clan) h += btn('go:clan','Обновить');
+  return h+btn('go:menu','Назад');
+};
+VIEWS.contrib = () => {
+  raidSync(); let h = '<b>Вклады клана</b>';
+  if (!S.clan) return h+'<br>Вы не в клане.'+btn('go:clan','Назад');
+  const diffs = [0,1,2,3];
+  h += '<br><br><b>Сегодня</b>';
+  let any = false;
+  diffs.forEach(i => { const list = raidRows(net.clan, {day:S.rd.day, diff:i, dmg: S.rd.diff===i ? S.rd.dmg : 0}); if (!list.length) return; any = true; const t = sum(list);
+    h += '<div class="ring"><div><b>'+RAIDS[i].n+'</b> — '+Math.min(100,Math.round(t/RAIDS[i].hp*100))+'% HP снято<br>'+list.map((x,j) => { const w = reward(i,j); return medal(j)+' '+x.name+': '+x.dmg.toLocaleString('ru')+' ('+Math.round(x.dmg/t*100)+'%)<br><small>награда: '+w.c.toLocaleString('ru')+' м. + '+w.g+' алм.</small>'; }).join('<br>')+'</div></div>'; });
+  if (!any) h += '<br><small>Сегодня ещё никто не атаковал.</small>';
+  const tot = Object.assign({}, net.clan && net.clan.total);
+  if (S.total[S.clan]) tot[S.pid] = {name:nick(), dmg:S.total[S.clan]};
+  const l = Object.values(tot).map(v => ({name:clean(v.name), dmg:+v.dmg||0})).sort((a,b) => b.dmg-a.dmg);
+  h += '<br><br><b>За всё время</b><br>' + (l.map((x,i) => medal(i)+' '+x.name+' — '+x.dmg.toLocaleString('ru')).join('<br>') || '<small>пусто</small>');
+  return h+'<br><small>'+net.err+'</small>'+btn('go:contrib','Обновить')+btn('go:clan','Назад');
+};
+
+// ---------- лидерборд ----------
+function scoreRow() {
+  const p = i => S.chapter===i ? S : (S.prog[i] || {stage:1,floor:1,best:0,won:false});
+  const ch = S.ch2 ? 2 : 1, c = p(ch-1);
+  return {name:nick(), ch, score:(ch===2?100000:0)+(c.won?1000:0)+(c.best||0)*10+(c.won?0:c.floor), stage:c.stage, floor:c.floor, won:!!c.won, clan:S.clan};
+}
+
+// ---------- промокоды ----------
+const PROMO = {'БОГАТСВО':{id:'rich',coins:100000}, 'БОГАТСТВО':{id:'rich',coins:100000}, 'АЛМАЗЫ':{id:'gems',gems:10000}};
+let promoMsg = '';
+VIEWS.promo = () => '<b>Промокоды</b>'+wallet()+'<input id="pcode" maxlength="20" placeholder="Введите промокод" autocomplete="off" autocapitalize="characters">'+btn('promo','Активировать')+'<br><b>'+promoMsg+'</b><br><small>Каждый промокод действует один раз.</small>'+btn('go:menu','Назад');
+
+text.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
+  const [a,k] = b.dataset.a.split(':'), v = view;
+  if (a==='go') { promoMsg = ''; return; }
+  if (!['rdiff','rget','rpend','promo','gmerge','gdup'].includes(a)) return;
+  e.stopImmediatePropagation();
+  if (a==='rget') return claimRaid('now');
+  if (a==='rpend') return claimRaid('pend');
+  if (a==='rdiff') { raidSync(); if (!S.rd.tries) S.rd.diff = +k; }
+  if (a==='gmerge') { const u = gu(k); if (u.s<5 && u.d>=STAR_NEED[u.s-1]) { u.d -= STAR_NEED[u.s-1]; u.s++; sfxCoins(7); } }
+  if (a==='gdup' && S.gear[k] && S.gems>=20) { S.gems -= 20; gu(k).d++; sfxCoins(3); }
+  if (a==='promo') { const n = text.querySelector('#pcode'), code = (n ? n.value : '').trim().toUpperCase(), p = PROMO.hasOwnProperty(code) ? PROMO[code] : null;
+    if (!p) promoMsg = 'Такого промокода нет';
+    else if (S.codes[p.id]) promoMsg = 'Этот промокод уже использован';
+    else { S.codes[p.id] = true; S.coins += p.coins||0; S.gems += p.gems||0; sfxCoins(7); promoMsg = 'Получено: +'+(p.coins ? p.coins.toLocaleString('ru')+' монет' : p.gems.toLocaleString('ru')+' алмазов'); } }
+  checkAch(); save(); ui(); if (v) openView(v);
+}, true);
+
+// ---------- лавовый голем ----------
+function lavaModel() {
+  const im = IMG.golem; if (!im || !im.complete || !im.width) return setTimeout(lavaModel, 200);
+  const W = im.width, H = im.height, mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const c = mk(), x = c.getContext('2d'); x.drawImage(im,0,0);
+  const d = x.getImageData(0,0,W,H), a = d.data, L = new Float32Array(W*H);
+  for (let i=0;i<W*H;i++) L[i] = a[i*4+3]>100 ? (a[i*4]*.3+a[i*4+1]*.6+a[i*4+2]*.1)/255 : -1;
+  const R_ = Math.max(2, Math.round(W/45)), step_ = Math.max(1, Math.round(R_/2));
+  for (let y=0;y<H;y++) for (let X=0;X<W;X++) {
+    const i = y*W+X; if (L[i]<0) continue;
+    let s = 0, n = 0, edge = false;
+    for (let dy=-R_;dy<=R_;dy+=step_) for (let dx=-R_;dx<=R_;dx+=step_) { const xx = X+dx, yy = y+dy, v = (xx<0||yy<0||xx>=W||yy>=H) ? -1 : L[yy*W+xx]; if (v<0) edge = true; else { s += v; n++; } }
+    const v = L[i], diff = s/n - v; let r = 14+v*95, g_ = 9+v*52, b = 10+v*46;         // чёрный базальт
+    if (!edge && diff > .075) { const q = Math.min(1,(diff-.075)*5); r = 230+25*q; g_ = 55+130*q; b = 8+30*q*q; }   // раскалённые трещины
+    else if (!edge && diff > .04) { r = 125; g_ = 22; b = 10; }
+    if (v > .82) { r = 255; g_ = 120+v*80; b = 30; }
+    a[i*4] = r; a[i*4+1] = g_; a[i*4+2] = b;
+  }
+  x.putImageData(d,0,0);
+  const out = mk(), o = out.getContext('2d'); o.shadowColor = '#ff5a0a'; o.shadowBlur = W/18; o.drawImage(c,0,0); o.shadowBlur = 0; o.drawImage(c,0,0);
+  Object.defineProperty(out,'complete',{value:true}); IMG.v_golem = out;
+  const w = mk(), wx = w.getContext('2d'); wx.drawImage(c,0,0); wx.globalCompositeOperation='source-in'; wx.fillStyle='#fff'; wx.fillRect(0,0,W,H); WHITE.v_golem = w;
+}
+setTimeout(lavaModel, 900);
+const fxLava = effects;
+effects = function(t, dt) { fxLava(t, dt); if (mob.type==='v_golem') for (let i=0;i<12;i++) { const q = (t*.6+i*.131)%1; g.globalAlpha = 1-q; R(55+(i*23)%72+Math.sin(t*3+i)*3, 212-q*105, 2, 2, i%2?'#ff7a1a':'#ffd34a'); } g.globalAlpha = 1; };
+
+// ---------- новые иконки снаряжения и компаньонов ----------
+function art48(c, draw) { c.width = 48; c.height = 48; const x = c.getContext('2d'); x.imageSmoothingEnabled = true; c.style.imageRendering = 'auto'; x.lineJoin = x.lineCap = 'round'; draw(x); }
+const grad = (x, y0, y1, ...cols) => { const q = x.createLinearGradient(0,y0,0,y1); cols.forEach((c,i) => q.addColorStop(i/(cols.length-1), c)); return q; };
+function shape(x, d, fill, line, w) { const p = new Path2D(d); x.fillStyle = fill; x.fill(p); x.strokeStyle = line||'#0b0810'; x.lineWidth = w||2; x.stroke(p); }
+function ln(x, d, col, w) { x.strokeStyle = col; x.lineWidth = w||1.5; x.stroke(new Path2D(d)); }
+function orb(x, cx, cy, r, col, glow) { x.save(); x.shadowColor = col; x.shadowBlur = glow===undefined?7:glow; x.fillStyle = col; x.beginPath(); x.arc(cx,cy,r,0,7); x.fill(); x.restore(); x.fillStyle = '#fff'; x.beginPath(); x.arc(cx-r*.3,cy-r*.3,r*.35,0,7); x.fill(); }
+const ART = {
+  helmet(x) { shape(x,'M10 16 C4 12 3 6 5 2 C8 8 12 9 16 10 Z','#e8dcc0'); shape(x,'M38 16 C44 12 45 6 43 2 C40 8 36 9 32 10 Z','#e8dcc0');
+    shape(x,'M9 25 C9 4 39 4 39 25 L38 41 L29 45 L24 38 L19 45 L10 41 Z',grad(x,8,45,'#dfe7f2','#7c879c','#363d4f')); shape(x,'M13 23 L35 23 L35 28 L27 28 L25.500 38 L22.500 38 L21 28 L13 28 Z','#0b0810');
+    orb(x,18,25.5,1.6,'#ff9a2a'); orb(x,30,25.5,1.6,'#ff9a2a'); ln(x,'M24 9 L24 21','#e0a94a',3); ln(x,'M10 20 C18 16 30 16 38 20','#e0a94a',2); },
+  helmet2(x) { shape(x,'M24 1 L28 12 L36 4 L36 16 L12 16 L12 4 L20 12 Z',grad(x,1,16,'#d8b8ff','#5a2f9a'));
+    shape(x,'M8 26 C8 8 40 8 40 26 L35 44 L24 47 L13 44 Z',grad(x,10,47,'#8a74b8','#3a2a60','#160f2a')); shape(x,'M13 22 L22 27 L20 33 L13 30 Z','#05030a'); shape(x,'M35 22 L26 27 L28 33 L35 30 Z','#05030a');
+    orb(x,17.500,27.500,2,'#6affc0'); orb(x,30.500,27.500,2,'#6affc0'); ln(x,'M19 38 L19 44 M24 36 L24 46 M29 38 L29 44','#05030a',2); orb(x,24,18,2.500,'#c06aff'); },
+  armor(x) { shape(x,'M5 14 L15 6 L19 11 L29 11 L33 6 L43 14 L38 23 L36 44 L24 47 L12 44 L10 23 Z',grad(x,6,47,'#e8fbff','#6cc4ec','#1f5a8a'));
+    shape(x,'M5 14 L9 2 L13 12 Z','#cdf4ff'); shape(x,'M43 14 L39 2 L35 12 Z','#cdf4ff'); ln(x,'M24 12 L24 46 M12 30 L24 35 L36 30 M13 38 L24 43 L35 38','#1c4a72',1.500); shape(x,'M24 17 L30 23 L24 31 L18 23 Z','#bff4ff','#1c4a72'); orb(x,24,23,2.500,'#5ff0ff',10); ln(x,'M14 14 L16 22','#fff',1.500); },
+  armor2(x) { shape(x,'M4 15 L15 7 L19 12 L29 12 L33 7 L44 15 L39 25 L37 43 L24 47 L11 43 L9 25 Z',grad(x,7,47,'#6e5f8e','#342854','#120c20'));
+    ln(x,'M24 13 L24 44','#d8d0b8',3); [19,25,31,37].forEach((y,i) => { ln(x,`M24 ${y} C19 ${y-3} 15 ${y-2} ${13+i} ${y+3}`,'#d8d0b8',2.500); ln(x,`M24 ${y} C29 ${y-3} 33 ${y-2} ${35-i} ${y+3}`,'#d8d0b8',2.500); });
+    shape(x,'M2 18 C2 8 12 6 16 10 L11 20 Z','#e8dcc0'); shape(x,'M46 18 C46 8 36 6 32 10 L37 20 Z','#e8dcc0'); orb(x,24,19,3,'#9a5aff',10); },
+  bracers(x) { [[14,-.22],[34,.22]].forEach(([cx,a]) => { x.save(); x.translate(cx,24); x.rotate(a); shape(x,'M-8 -17 L8 -17 L6 17 L-6 17 Z',grad(x,-17,17,'#8a5a34','#4a2a18'));
+    ln(x,'M0 -13 L0 13','#e8e0cc',4); [-13,13].forEach(y => { orb(x,-2,y,2.500,'#e8e0cc',0); orb(x,2,y,2.500,'#e8e0cc',0); }); ln(x,'M-7 -9 L7 -9 M-6 8 L6 8','#1a0e08',2); orb(x,0,0,2.500,'#ff4a4a'); x.restore(); }); },
+  bracers2(x) { [[14,-.22],[34,.22]].forEach(([cx,a]) => { x.save(); x.translate(cx,24); x.rotate(a); shape(x,'M-9 -17 L9 -17 L6 17 L-6 17 Z',grad(x,-17,17,'#7a6a9a','#251a40'));
+    shape(x,`M${cx<24?-8:8} -12 L${cx<24?-15:15} -8 L${cx<24?-8:8} -4 Z`,'#c8bce8'); ln(x,'M-8 -12 L8 -12 M-6 11 L6 11','#c8a24a',2.500); orb(x,0,0,3.500,'#7affc8',9); for (let i=0;i<3;i++) { x.strokeStyle='#9aa0b0'; x.lineWidth=1.500; x.beginPath(); x.ellipse(3-i*1.500,19+i*3.500,2,2.800,.4*(i%2?1:-1),0,7); x.stroke(); } x.restore(); }); },
+  boots(x) { [[0,0],[19,4]].forEach(([a,b]) => { x.save(); x.translate(a,b); shape(x,'M7 5 L19 5 L18 26 L26 31 C28 33 28 38 26 40 L6 40 Z',grad(x,5,40,'#c08a52','#6a3f20')); shape(x,'M5 40 L27 40 L26 44 L6 44 Z','#2a180c'); shape(x,'M5 4 L21 4 L20 11 L6 11 Z','#e0c090'); ln(x,'M8 18 L18 18 M8 26 L17 26','#2a180c',2.500); orb(x,13,18,1.800,'#ffd34a',3); x.restore(); }); },
+  boots2(x) { [[0,0],[19,4]].forEach(([a,b]) => { x.save(); x.translate(a,b); shape(x,'M6 6 L20 6 L18 26 L28 30 L29 40 L5 40 Z',grad(x,6,40,'#6e648a','#241c38')); shape(x,'M4 40 L30 40 L28 45 L5 45 Z','#0d0a14'); shape(x,'M28 31 L33 40 L26 39 Z','#d8d0b8'); shape(x,'M4 7 L22 7 L19 13 L16 9 L13 14 L10 9 L7 13 Z','#8a9a4a'); shape(x,'M9 20 C9 14 17 14 17 20 L15 25 L11 25 Z','#e8e0cc'); orb(x,11.500,19.500,1.200,'#7aff5a',4); orb(x,14.500,19.500,1.200,'#7aff5a',4); x.restore(); }); },
+  weapon(x) { x.save(); x.translate(24,24); x.rotate(.785); shape(x,'M-4 8 L-4 -17 L0 -26 L4 -17 L3 -8 L5 -6 L4 8 Z',grad(x,-26,8,'#eee4d4','#a8927c','#6a5446')); ln(x,'M0 -20 L0 6','#5a463a',1.500); [[-2,-11],[2,0],[-1,3]].forEach(([a,b]) => { x.fillStyle='#b0582a'; x.beginPath(); x.arc(a,b,1.800,0,7); x.fill(); });
+    shape(x,'M-12 8 L12 8 L10 12 L-10 12 Z','#c89a44'); shape(x,'M-2.500 12 L2.500 12 L2.500 22 L-2.500 22 Z','#6a4026'); ln(x,'M-2 15 L2 17 M-2 19 L2 21','#2a160a',1.500); orb(x,0,24,3,'#c89a44',0); x.restore(); },
+  weapon2(x) { x.save(); x.translate(24,24); x.rotate(.785); x.save(); x.shadowColor = '#8a4aff'; x.shadowBlur = 9; shape(x,'M-4 8 L-7 -6 L-4 -8 L-6 -18 L0 -28 L6 -18 L4 -8 L7 -6 L4 8 Z',grad(x,-28,8,'#f0e4ff','#8a5ae0','#2a1458')); x.restore(); ln(x,'M0 -23 L0 5','#6affd0',2);
+    shape(x,'M-13 5 C-8 12 8 12 13 5 L9 13 L-9 13 Z','#c8a24a'); shape(x,'M-2.500 13 L2.500 13 L2.500 20 L-2.500 20 Z','#241a38'); shape(x,'M-5 27 C-5 18 5 18 5 27 Z','#e0b84a'); orb(x,0,27.500,1.600,'#ffe9a0',3); orb(x,0,9,2.500,'#ff4a6a'); x.restore(); },
+  spider(x) { [[-1],[1]].forEach(([s]) => { x.save(); x.translate(24,26); x.scale(s,1); [['M5 -4 L14 -16 L21 -9'],['M7 0 L19 -5 L23 5'],['M7 4 L18 8 L21 17'],['M4 7 L11 16 L11 22']].forEach(([d]) => { ln(x,d,'#0b0810',5); ln(x,d,'#7a52b0',2.500); }); x.restore(); });
+    shape(x,'M24 2 C35 4 37 22 24 25 C11 22 13 4 24 2 Z',grad(x,2,25,'#a87ae0','#3a2062')); shape(x,'M24 8 L28 13 L24 19 L20 13 Z','#e8e0cc'); shape(x,'M14 31 C14 19 34 19 34 31 C34 42 14 42 14 31 Z',grad(x,22,40,'#7a52b0','#251440'));
+    [[19,29,2.600],[29,29,2.600],[21.500,23.500,1.300],[26.500,23.500,1.300]].forEach(([a,b,r]) => orb(x,a,b,r,'#ff3b5a',5)); shape(x,'M19 37 L21 45 L23 38 Z','#fff'); shape(x,'M29 37 L27 45 L25 38 Z','#fff'); },
+  candle(x) { const q = x.createRadialGradient(24,13,1,24,13,17); q.addColorStop(0,'rgba(255,190,80,.7)'); q.addColorStop(1,'rgba(255,120,30,0)'); x.fillStyle = q; x.fillRect(0,0,48,40);
+    shape(x,'M13 24 C17 20 31 20 35 24 L34 42 C30 47 18 47 14 42 Z',grad(x,22,46,'#fff4d8','#d8c090','#8a7050')); shape(x,'M13 24 C17 20 31 20 35 24 C33 28 32 33 30 28 C28 25 25 27 23 32 C20 36 20 27 17 28 C15 29 14 27 13 24 Z','#fffbea','#a89068',1);
+    shape(x,'M24 2 C33 12 31 21 24 22 C17 21 15 12 24 2 Z',grad(x,2,22,'#ff5a1a','#ffb02e','#fff4a8'),'#8a2a08',1.500); [18,30].forEach(a => { shape(x,`M${a} 31 C${a+4} 31 ${a+3} 38 ${a} 38 C${a-3} 38 ${a-4} 31 ${a} 31 Z`,'#1a0e14'); orb(x,a,35,1.300,'#ffb02e',4); }); ln(x,'M20 42 Q24 39 28 42','#1a0e14',2); shape(x,'M8 33 C3 30 3 25 8 26 L13 32 Z','#ffe9c0'); shape(x,'M40 33 C45 30 45 25 40 26 L35 32 Z','#ffe9c0'); },
+  staff(x) { x.save(); x.translate(24,24); x.rotate(.65); shape(x,'M-2.500 -8 L2.500 -8 L2 25 L-2 25 Z',grad(x,-8,25,'#9a5a3a','#3a1c14')); [-5,9,21].forEach(a => shape(x,`M-4 ${a} L4 ${a} L4 ${a+3} L-4 ${a+3} Z`,'#e0a94a','#4a2a08',1));
+    shape(x,'M0 -5 C-14 -8 -13 -22 -6 -27 C-9 -18 -6 -11 0 -11 C6 -11 9 -18 6 -27 C13 -22 14 -8 0 -5 Z',grad(x,-27,-5,'#ffe08a','#a86a1a')); orb(x,0,-19,6.500,'#ff5a1a',12); orb(x,0,-19,3,'#ffd34a',4); x.restore(); }
+};
+gearIcon = function(c, k) { art48(c, ART[k]); };
+const icon8 = icon;
+icon = function(c, k) { if (k==='staff') return art48(c, ART.staff); icon8(c, k); };
+
+// ---------- красивые эффекты способностей ----------
+let boom = 0, prevMeteor = 0, wrathT = 0;
+const fx8 = effects;
+effects = function(t, dt) {
+  fx8(t, dt);
+  const vign = (rgb, a) => { const q = g.createRadialGradient(90,140,55,90,140,175); q.addColorStop(0,`rgba(${rgb},0)`); q.addColorStop(1,`rgba(${rgb},${a})`); g.fillStyle = q; g.fillRect(0,0,180,260); };
+  const glowAt = (X,Y,r,rgb,a) => { const q = g.createRadialGradient(X,Y,0,X,Y,r); q.addColorStop(0,`rgba(${rgb},${a})`); q.addColorStop(1,`rgba(${rgb},0)`); g.fillStyle = q; g.fillRect(X-r,Y-r,r*2,r*2); };
+  const spark = (X,Y,s,c) => { g.fillStyle = c; g.beginPath(); g.moveTo(X,Y-s); g.quadraticCurveTo(X,Y,X+s,Y); g.quadraticCurveTo(X,Y,X,Y+s); g.quadraticCurveTo(X,Y,X-s,Y); g.quadraticCurveTo(X,Y,X,Y-s); g.fill(); };
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  if (buff.wrath > 0) {                       // гнев богов: молнии и золотая аура
+    vign('255,200,40',.45+.1*Math.sin(t*12)); g.globalCompositeOperation = 'lighter';
+    glowAt(90,170,70,'255,190,40',.28);
+    const frame = Math.floor(t*14); let seed = frame*9301+7; const rr = () => (seed = (seed*16807)%2147483647)/2147483647; rr(); rr();
+    for (let i=0;i<3;i++) { if (rr()<.3) continue; let x = 15+rr()*150, y = 0; const tx = 60+rr()*60, ty = 130+rr()*75, pts = [[x,y]];
+      for (let j=1;j<=9;j++) pts.push([x+(tx-x)*j/9+(j<9?rr()*18-9:0), ty*j/9]);
+      [[7,'rgba(255,170,30,.25)'],[3,'rgba(255,230,100,.8)'],[1,'#fff']].forEach(([w,c]) => { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); pts.forEach((p,j) => j?g.lineTo(...p):g.moveTo(...p)); g.stroke(); });
+      glowAt(tx,ty,18,'255,240,160',.8); }
+    for (let i=0;i<14;i++) { const q = (t*.9+i*.071)%1; spark(40+(i*37)%100, 222-q*130, 3*(1-q)+1, `rgba(255,225,90,${1-q})`); }
+  }
+  g.globalCompositeOperation = 'source-over';
+  if (richLeft > 0) {                         // богач: дождь из крутящихся монет
+    vign('255,190,30',.28);
+    for (let i=0;i<18;i++) { const q = (t*(.35+(i%4)*.06)+i*.173)%1, X = 8+(i*47)%165+Math.sin(t*2+i)*4, Y = 45+q*195, w = Math.abs(Math.sin(t*5+i))*4+.8;
+      g.fillStyle = '#8a5a0a'; g.beginPath(); g.ellipse(X,Y,w+.8,4.800,0,0,7); g.fill(); g.fillStyle = grad(g,Y-4,Y+4,'#fff2a8','#ffcf3a','#d8901a'); g.beginPath(); g.ellipse(X,Y,w,4,0,0,7); g.fill();
+      if (i%4===0) spark(X+6,Y-5,3+Math.sin(t*9+i)*1.5,'#fffbe0'); }
+    glowAt(90,225,75,'255,200,40',.3);
+  }
+  if (buff.carnage > 0) {                     // резня: кровавые полумесяцы
+    vign('200,0,20',.6); g.globalCompositeOperation = 'lighter';
+    for (let i=0;i<5;i++) { const q = (t*4.5+i*.2)%1, n = Math.floor(t*4.5+i*.2)*7+i*13, X = 58+(n*29)%66, Y = 105+(n*17)%85, a = (n%12)*.52;
+      g.globalAlpha = 1-q; [[8,'#5a0008'],[4,'#ff1a2a'],[1.200,'#ffe0e0']].forEach(([w,c]) => { g.lineWidth = w*(1-q*.6); g.strokeStyle = c; g.beginPath(); g.arc(X,Y,16+q*20,a-1.1,a+1.1); g.stroke(); });
+      for (let j=0;j<3;j++) R(X+Math.cos(a+j-1)*(18+q*38), Y+Math.sin(a+j-1)*(18+q*38)+q*q*20, 2, 2, '#ff2a3a'); }
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  }
+  if (buff.god > 0) {                         // режим бога: всевидящее око и лучи
+    vign('150,90,255',.4); g.globalCompositeOperation = 'lighter';
+    for (let i=0;i<10;i++) { const a = t*.5+i*.628; g.fillStyle = 'rgba(190,150,255,.07)'; g.beginPath(); g.moveTo(90,66); g.lineTo(90+Math.cos(a)*220,66+Math.sin(a)*220); g.lineTo(90+Math.cos(a+.2)*220,66+Math.sin(a+.2)*220); g.fill(); }
+    glowAt(90,66,34,'190,140,255',.7);
+    g.lineWidth = 1.500; g.strokeStyle = '#ffe9a0'; g.fillStyle = 'rgba(60,20,110,.8)'; g.beginPath(); g.moveTo(66,66); g.quadraticCurveTo(90,48,114,66); g.quadraticCurveTo(90,84,66,66); g.fill(); g.stroke();
+    glowAt(90,66,10,'255,220,120',1); g.fillStyle = '#16061f'; g.beginPath(); g.ellipse(90+Math.sin(t*1.7)*3,66,2.200,7,0,0,7); g.fill();
+    [[62,18],[48,13]].forEach(([r,h],k) => { g.strokeStyle = k?'rgba(255,225,140,.8)':'rgba(180,130,255,.8)'; g.lineWidth = 1.500; g.beginPath(); g.ellipse(90,222,r,h,0,0,7); g.stroke(); for (let i=0;i<8;i++) { const a = t*(k?-1.5:1)+i*.785; spark(90+Math.cos(a)*r, 222+Math.sin(a)*h, 3.500, k?'#ffe9a0':'#c8a0ff'); } });
+    for (let i=0;i<12;i++) { const q = (t*.8+i*.083)%1; R(35+(i*41)%112, 222-q*140, 1.500, 8, `rgba(220,200,255,${1-q})`); }
+    g.globalCompositeOperation = 'source-over';
+  }
+  if (meteor > 0) {                           // метеор: огненный хвост
+    const q = Math.max(0,1-meteor/.6), X = 185-95*q, Y = -25+180*q; vign('255,80,0',.4*q); g.globalCompositeOperation = 'lighter';
+    for (let i=16;i>0;i--) glowAt(X+i*5.500+Math.sin(t*30+i)*2, Y-i*10.500, 20-i*.9, i>8?'190,30,10':'255,120,20', .75-i*.035);
+    glowAt(X,Y,32,'255,150,30',.9); g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#4a1a10'; g.beginPath(); for (let i=0;i<9;i++) { const a = i*.698+t*6, r = 11+(i%3)*2.500; g.lineTo(X+Math.cos(a)*r, Y+Math.sin(a)*r); } g.fill(); g.strokeStyle = '#ffb02e'; g.lineWidth = 2; g.stroke(); glowAt(X-3,Y+4,10,'255,240,180',.9);
+  }
+  if (prevMeteor > 0 && meteor <= 0) boom = .8;
+  prevMeteor = meteor;
+  if (boom > 0) { boom -= dt; const q = Math.min(1,1-boom/.8); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1-q;
+    glowAt(90,160,40+q*90,'255,130,20',.9); g.strokeStyle = '#ffe08a'; g.lineWidth = 5*(1-q)+1; g.beginPath(); g.ellipse(90,200,10+q*110,4+q*32,0,0,7); g.stroke();
+    for (let i=0;i<22;i++) { const a = i*.286*3.7, r = q*(45+(i*13)%55); R(90+Math.cos(a)*r, 165+Math.sin(a)*r*.8+q*q*45, 4*(1-q)+1, 4*(1-q)+1, i%2?'#ff5a1a':'#ffd34a'); }
+    g.globalAlpha = 1; }
+  g.restore();
+};
 new ResizeObserver(fit).observe(wrap); fit(); spawn(); checkAch(); requestAnimationFrame(loop);
 </script>
 </body>
