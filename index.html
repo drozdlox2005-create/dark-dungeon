@@ -111,7 +111,7 @@ const RINGS = {
   fire:  {name:'Кольцо огня',     gem:'#ff5a1f', base:9, step:0.8,   text:v=>'горение 4 с (отдых 8 с): '+f1(v)+'% урона в сек', from:['mage','fire']},
   greed: {name:'Кольцо жадности', gem:'#ffd34a', base:10, step:1,   text:v=>'+'+f1(v)+'% всех монет'},
   gem:   {name:'Кольцо кристалла',gem:'#bff8ff', base:10, step:1.5,   text:v=>'+'+f1(v)+'% алмазов'},
-  time:  {name:'Кольцо времени',  gem:'#e8e0d0', base:.3, step:.05,  text:v=>'+'+f1(Math.min(4,v))+' сек на босса (макс. 4)'},
+  time:  {name:'Кольцо времени',  gem:'#e8e0d0', base:.15, step:.025,  text:v=>'+'+f1(Math.min(3,v))+' сек на босса (макс. 3)'},
   hunter:{name:'Кольцо охотника', gem:'#2f8f6a', base:11, step:1.6,   text:v=>'+'+f1(v)+'% урона по боссам'}
 };
 const BOSS_RINGS = ['auto','power','cdmg','cch','greed','gem','time','hunter'];
@@ -139,12 +139,12 @@ function migrate() {
   if (S.dmgRing) old.power = old.power || 1;
   delete S.autoRing; delete S.dmgRing;
   S.rings = {};
-  Object.keys(old).forEach(k => { if (!RINGS[k] || !old[k]) return; S.rings[k] = typeof old[k]==='number' ? {l:old[k],s:1,d:0} : old[k];
+  Object.keys(old).forEach(k => { if (!old[k]) return; S.rings[k] = typeof old[k]==='number' ? {l:old[k],s:1,d:0} : old[k];
     if (!S.equip.includes(k) && S.equip.length < S.slots) S.equip.push(k); });
   S.best = Math.max(S.best, S.won ? 10 : S.stage-1);
 }
 migrate();
-const save = () => { try { localStorage.setItem('darkdungeon', JSON.stringify(S)); } catch(e) {} };
+const save = () => { try { localStorage.setItem('darkdungeon', JSON.stringify(S)); localStorage.setItem('darkdungeon_bak', JSON.stringify(S)); } catch(e) {} };
 
 // ===== ФОРМУЛЫ =====
 const cost = l => PRICES[l-1] || Math.round(8*(1+0.35*(l-1))*(l>50?1+(l-50)*.08:1));
@@ -154,17 +154,17 @@ const own = k => S.equip.includes(k) && S.rings[k] ? ringVal(k, S.rings[k]) : 0;
 const bonus = k => (ALIAS[k]||[]).reduce((s,o) => s+own(o), own(k));
 const iStar = k => STAR_MULT[((S.up&&S.up[k]||{}).s||1)-1];
 const itemL = l => l<=10 ? l : 10+(l-10)*.4;
-const petBonus = () => S.petOn && S.items.pet ? (12+2.5*(itemL(S.items.pet)-1))*iStar('pet') : 0;
-const petHit = () => (.3+.04*(itemL(S.items.pet)-1))*iStar('pet');
-const staffHit = () => (15+1.5*(itemL(S.items.staff)-1))*iStar('staff');
+const petBonus = () => S.petOn && S.items.pet ? (9+1.9*(itemL(S.items.pet)-1))*iStar('pet') : 0;
+const petHit = () => (.24+.032*(itemL(S.items.pet)-1))*iStar('pet');
+const staffHit = () => (11+1.1*(itemL(S.items.staff)-1))*iStar('staff');
 const pasK = l => .025*(Math.min(l,50)-1) + .008*Math.max(0,l-50);
 const passive = () => damage()*pasK(S.pas||1)*(1+bonus('ghost')/100);
 const dmgAt = l => 3*(1+0.23*(l-1)) * (1+bonus('power')/100) * (1+petBonus()/100) * (S.amulet?1.1:1) * (S.ch2?2.5:1) * (1+gearDmg()/100) * wrathMult();
 const damage = () => dmgAt(S.lvl);
 let wrathMult = () => 1;
-function gearDmg() { const l = k => gearEff(k); return (l('weapon')?6+3*l('weapon'):0)+(l('weapon2')?18+6*l('weapon2'):0); }
-const chanceAt = l => Math.min(100, 5+0.6*(l-1)+bonus('cch'));
-const critAt = l => 150+3*(l-1)+bonus('cdmg')+(gearEff('bracers')?8+4*gearEff('bracers'):0)+(gearEff('bracers2')?(8+4*gearEff('bracers2'))*1.6:0);
+function gearDmg() { const l = k => gearEff(k); return (l('weapon')?GV.weapon(l('weapon')):0)+(l('weapon2')?GV.weapon2(l('weapon2')):0); }
+const chanceAt = l => Math.min(75, 5+0.35*(l-1)+Math.min(25,bonus('cch')));
+const critAt = l => 150+3*(l-1)+bonus('cdmg')+(gearEff('bracers')?GV.bracers(gearEff('bracers')):0)+(gearEff('bracers2')?GV.bracers2(gearEff('bracers2')):0);
 const ringCost = l => Math.round(20*(1+0.5*(l-1)));
 const itemCost = l => Math.round(40*(1+0.5*(l-1)));
 const amuletCost = () => Math.round(cost(S.lvl)*3.5);
@@ -179,7 +179,7 @@ function spawn() {
   const d = boss ? ch.bosses[(S.stage-1)%ch.bosses.length] : pick(rare ? ch.rare : ch.common);
   const hp = Math.round(d[1]*2*ch.hp*Math.pow(1.25,S.stage-1));
   mob = {name:d[0], base:d[1], rarity:d[2], type:d[3], hp, max:hp, boss, look:rnd(0,7)};
-  timeLeft = boss ? BOSS_TIME+Math.min(4,bonus('time')) : 0;
+  timeLeft = boss ? BOSS_TIME+Math.min(3,bonus('time')) : 0;
   save(); ui();
 }
 
@@ -584,7 +584,7 @@ const GEAR = {
 };
 const lv = k => gearEff(k);
 // сила слота: предмет второй главы в 1.6 раза сильнее (доспех: на секунду дольше)
-const gl = k => k==='armor' ? (lv('armor2') ? 1+freezeSec('armor2') : freezeSec('armor')) : (GEAR[k+'2'] && lv(k+'2') ? ((k==='helmet'?5+3*lv(k+'2'):5+3*lv(k+'2'))*1.6-5)/3 : lv(k));
+const gl = k => k==='armor' ? (lv('armor2') ? freezeSec('armor2') : freezeSec('armor')) : (GEAR[k+'2'] && lv(k+'2') ? ((k==='helmet'?5+3*lv(k+'2'):5+3*lv(k+'2'))*1.6-5)/3 : lv(k));
 const gearCost = l => 120*l;
 function gearIcon(c, k) {
   const col = GEAR[k].col; const base = k.replace('2','');
@@ -715,14 +715,14 @@ const oldDeal = deal;
 deal = function(d, kind, x, y) {
   if (paused) return;
   if (kind==='swipe') { S.swipes++; if (S.swipes===500||S.swipes===1500||S.swipes===5000) checkAch(); }
-  if (mob.boss) d *= 1 + (gl('helmet') ? 5+3*gl('helmet') : 0)/100;
+  if (mob.boss) d *= 1 + helmetBonus()/100;
   oldDeal(d, kind, x, y);
 };
 const oldKill = kill;
 kill = function() {
   if (mob.raid) return;
   const m = mob, before = S.coins, t = bossT;
-  const mult = (1 + (gl('boots') ? 5+3*gl('boots') : 0)/100) * (richLeft>0 ? 1.5+.125*(abl('rich')-1) : 1);
+  const mult = (1 + bootsBonus()/100) * (richLeft>0 ? 1.5+.125*(abl('rich')-1) : 1);
   if (richLeft>0) richLeft--;
   if (m.boss && t < 5) S.fast = true;
   const got = [];
@@ -785,7 +785,7 @@ function startRaid() {
   raidSync(); ok.onclick();
   back = {stage:S.stage, floor:S.floor};
   mob = {name:'РЕЙД: ПОЖИРАТЕЛЬ', base:250, rarity:2, type:'fire', hp:1e9, max:1e9, boss:true, raid:true, done:0};
-  timeLeft = 30 + Math.min(4,bonus('time')); froze = false; bossT = 0;
+  timeLeft = 30 + Math.min(3,bonus('time')); froze = false; bossT = 0;
 }
 async function endRaid() {
   const dmgDone = Math.round(1e9 - mob.hp); mob.raid = false; raidSync(); S.raid.dmg += dmgDone; spawn();
@@ -795,14 +795,16 @@ async function endRaid() {
 
 // ---------- экспедиции (второй заработок) ----------
 const EXP = [{h:1, k:40},{h:4, k:130},{h:8, k:240, g:3}];
-const expPay = e => Math.round(e.k*(1+.25*(S.best||0)));
+const bestOf = i => S.chapter===i ? (S.best||0) : ((S.prog[i]||{}).best||0);
+const expPay = e => { const p1 = Math.max(bestOf(0), S.won&&S.chapter===0?10:0), p2 = bestOf(1); let v = e.k*(1+.25*p1)*Math.pow(1.15,p1); if (S.ch2) v = e.k*3.25*Math.pow(1.15,10)*3.5*(1+.3*p2)*Math.pow(1.2,p2); return Math.round(v); };
+const expGems = e => { const p1 = bestOf(0), p2 = bestOf(1); return Math.max(e.g||0, Math.round(e.h*.4*(1+(p1+2*p2)/5))); };
 
 // ---------- окна ----------
 let tab = 'gear';
 const gic = k => '<canvas width="16" height="16" data-g="'+k+'"></canvas>';
 const oldPaint = paint;
 paint = function() { oldPaint(); text.querySelectorAll('[data-g]').forEach(c => gearIcon(c, c.dataset.g)); text.querySelectorAll('[data-ch]').forEach(c => chestIcon(c, +c.dataset.ch)); };
-const itemText = (k,l,s) => (l=itemL(l), k==='pet') ? '+'+f1((12+2.5*(l-1))*STAR_MULT[s-1])+'% урона, укус '+Math.round((.3+.04*(l-1))*STAR_MULT[s-1]*100)+'% урона раз в 2 с' : 'залп 5 с: '+f1((15+1.5*(l-1))*STAR_MULT[s-1])+'% урона каждые 0.5 с';
+const itemText = (k,l,s) => { l = itemL(l); return k==='pet' ? '+'+f1((9+1.9*(l-1))*STAR_MULT[s-1])+'% урона, укус '+Math.round((.24+.032*(l-1))*STAR_MULT[s-1]*100)+'% урона раз в 2 с' : 'залп 5 с: '+f1((11+1.1*(l-1))*STAR_MULT[s-1])+'% урона каждые 0.5 с'; };
 function companionCard(k) {
   const l = S.items[k], u = S.up[k], it = ITEMS[k], slot = k==='pet'?'Компаньон':'Оружие';
   if (!l) return card(k, '<b>'+slot+': '+it.name+'</b><br>не найдено', true);
@@ -836,7 +838,7 @@ VIEWS.ab = () => '<b>Способности</b>'+wallet()+Object.keys(AB).map(k 
   return '<div class="ring'+(o?'':' no')+'"><div style="flex:none;font-size:28px">'+A.i+'</div><div><b>'+A.n+'</b> ур. '+l+'/5<br>'+A.t(l)+'<br>Перезарядка: '+A.cd+' с'+(o ? (l<5?btn('abup:'+k,'Улучшить: '+c.c+' монет + '+c.g+' алм.',S.coins<c.c||S.gems<c.g):'') : '<br>🔒 пройдите этап '+A.st)+'</div></div>'; }).join('')+btn('go:menu','Назад');
 VIEWS.exp = () => { let h = '<b>Экспедиции</b><br><small>Отряд приносит монеты, пока вас нет</small>'+wallet();
   if (S.exp) { const left = Math.ceil((S.exp.end-Date.now())/60000); h += '<br>Отряд в пути. ' + (left>0 ? 'Осталось '+Math.floor(left/60)+' ч '+(left%60)+' мин' : 'Вернулся!') + btn('claim','Забрать '+S.exp.pay+' монет'+(S.exp.g?' и '+S.exp.g+' алмаза':''), left>0) + btn('go:exp','Обновить'); }
-  else EXP.forEach((e,i) => h += btn('send:'+i, e.h+' ч → '+expPay(e)+' монет'+(e.g?' + '+e.g+' алм.':'')));
+  else EXP.forEach((e,i) => h += btn('send:'+i, e.h+' ч → '+expPay(e)+' монет'+' + '+expGems(e)+' алм.'));
   return h+btn('go:menu','Назад'); };
 const needServer = '<div class="ring"><div>Для общения между игроками нужен сервер. Создайте бесплатную базу Firebase и вставьте её адрес в строку <b>FIREBASE_URL</b>.</div></div>';
 VIEWS.clan = () => { raidSync(); let h = '<b>Клан и рейдовый босс</b>';
@@ -861,7 +863,7 @@ text.addEventListener('click', e => {
   else if (a==='gup' && S.gear[k]<ITEM_MAX && S.coins>=gearCost(S.gear[k])) { S.coins -= gearCost(S.gear[k]); S.gear[k]++; sfxCoins(4); }
   else if (a==='imerge') { const u = S.up[k]; if (u.s<5 && u.d>=STAR_NEED[u.s-1]) { u.d -= STAR_NEED[u.s-1]; u.s++; sfxCoins(7); } }
   else if (a==='abup') { const l = abl(k), c = abCost(l); if (l<5 && S.coins>=c.c && S.gems>=c.g) { S.coins-=c.c; S.gems-=c.g; S.ab[k]=l+1; sfxCoins(4); } }
-  else if (a==='send' && !S.exp) { const x = EXP[+k]; S.exp = {end:Date.now()+x.h*3600000, pay:expPay(x), g:x.g||0}; }
+  else if (a==='send' && !S.exp) { const x = EXP[+k]; S.exp = {end:Date.now()+x.h*3600000, pay:expPay(x), g:expGems(x)}; }
   else if (a==='claim' && S.exp && Date.now()>=S.exp.end) { S.coins += S.exp.pay; S.gems += S.exp.g; S.exp = null; sfxCoins(7); }
   else if (a==='mus') S.music = !S.music;
   else if (a==='join') { const n = text.querySelector('#cname'); if (!n || !clanKey(n.value)) return; S.clan = clanKey(n.value); net.clan = null; }
@@ -1102,7 +1104,7 @@ function transition() {
 }
 const kill5 = kill;
 kill = function() {
-  const final = !mob.raid && mob.boss && S.chapter===0 && S.stage===10;
+  const final = !mob.raid && mob.boss && S.chapter===0 && S.stage===10 && !S.ch2;
   kill5();
   if (final) transition();
 };
@@ -1120,8 +1122,8 @@ step = function(dt) {
   if (moving) return;
   step5(dt); compAnim -= dt;
   if (paused) return;
-  if (gl2('spider')) { spiderT += dt; if (spiderT >= (buff.god>0?.5:2)) { spiderT = 0; compAnim = .4; deal(damage()*(.2+.05*gl2('spider')), 'pet', 55, 190); } }
-  if (gl2('candle')) { candleT += dt; if (candleT >= (buff.god>0?.4:1.5)) { candleT = 0; compAnim = .4; deal(damage()*(.45+.1*gl2('candle')), 'burn', 55, 180); } }
+  if (gl2('spider')) { spiderT += dt; if (spiderT >= (buff.god>0?.5:2)) { spiderT = 0; compAnim = .4; deal(damage()*SP.spider(gl2('spider')), 'pet', 55, 190); } }
+  if (gl2('candle')) { candleT += dt; if (candleT >= (buff.god>0?.4:1.5)) { candleT = 0; compAnim = .4; deal(damage()*SP.candle(gl2('candle')), 'burn', 55, 180); } }
 };
 const gl2 = k => gearEff(k);
 
@@ -1228,7 +1230,7 @@ setInterval(() => {
 const ui5 = ui;
 ui = function() { ui5(); pos.textContent = 'Гл.'+(S.chapter+1)+' · '+S.stage+'-'+S.floor; };
 if (!CHAPTERS[S.chapter]) S.chapter = 0;
-if (S.chapter===0 && S.ch2 && (S.go2 || (!S.seen2 && !S.prog[1]))) setTimeout(transition, 700);
+if (S.chapter===0 && S.ch2 && S.go2) setTimeout(transition, 700);
 
 // ---------- отступление от босса ----------
 const fleeBtn = document.createElement('button');
@@ -1350,7 +1352,7 @@ startRaid = function() {
   if (r.diff<0 || r.tries>=RAID_TRIES) return;
   ok.onclick(); r.tries++;
   mob = {name:'РЕЙД: '+RAIDS[r.diff].n.toUpperCase(), base:250, rarity:2, type:'fire', hp:1e9, max:1e9, boss:true, raid:true, done:0, day:r.day};
-  timeLeft = 30 + Math.min(4,bonus('time')); froze = false; freeze = 0; bossT = 0; save();
+  timeLeft = 30 + Math.min(3,bonus('time')); froze = false; freeze = 0; bossT = 0; save();
 };
 endRaid = async function() {
   const done = Math.round(1e9 - mob.hp), day = mob.day; mob.raid = false; raidSync(); spawn();
@@ -1444,6 +1446,7 @@ text.addEventListener('click', e => {
   if (a==='gdup' && S.gear[k] && S.gems>=20) { S.gems -= 20; gu(k).d++; sfxCoins(3); }
   if (a==='promo') { const n = text.querySelector('#pcode'), code = (n ? n.value : '').trim().toUpperCase(), p = PROMO.hasOwnProperty(code) ? PROMO[code] : null;
     if (!p) promoMsg = 'Такого промокода нет';
+    else if (p.inf) promoMsg = p.run();
     else if (S.codes[p.id]) promoMsg = 'Этот промокод уже использован';
     else { S.codes[p.id] = true; S.coins += p.coins||0; S.gems += p.gems||0; sfxCoins(7); promoMsg = 'Получено: +'+(p.coins ? p.coins.toLocaleString('ru')+' монет' : p.gems.toLocaleString('ru')+' алмазов'); } }
   checkAch(); save(); ui(); if (v) openView(v);
@@ -1575,6 +1578,40 @@ effects = function(t, dt) {
     g.globalAlpha = 1; }
   g.restore();
 };
+// ================= ОБНОВЛЕНИЕ 9 =================
+// формулы снаряжения (p — сила с учётом уровня и звёзд); предметы 2-й главы чуть сильнее
+const GV = {weapon:p=>3.5+1.8*p, weapon2:p=>4.2+2.2*p, helmet:p=>3+1.8*p, helmet2:p=>3.6+2.2*p, bracers:p=>5+2.4*p, bracers2:p=>6+2.9*p, boots:p=>4.5+2.7*p, boots2:p=>5.4+3.2*p};
+const SP = {spider:p=>.18+.04*p, candle:p=>.21+.045*p};
+const helmetBonus = () => gearEff('helmet2') ? GV.helmet2(gearEff('helmet2')) : gearEff('helmet') ? GV.helmet(gearEff('helmet')) : 0;
+const bootsBonus = () => gearEff('boots2') ? GV.boots2(gearEff('boots2')) : gearEff('boots') ? GV.boots(gearEff('boots')) : 0;
+const FRZ = {armor:3, armor2:3.5};
+freezeSecAt = function(l, s, k) { const q = ((l-1)/24)*.6 + ((s-1)/4)*.4; return Math.round(FRZ[k||'armor']*(.35+.65*q)*10)/10; };
+freezeSec = function(k) { return gearEff(k) ? freezeSecAt(S.gear[k], gu(k).s, k) : 0; };
+const gt = {weapon:'урона', weapon2:'урона', helmet:'урона по боссам', helmet2:'урона по боссам', bracers:'крит. урона', bracers2:'крит. урона', boots:'монет', boots2:'монет'};
+gearText = function(k, l, s) {
+  if (k==='armor' || k==='armor2') return 'замораживает таймер босса на '+f1(freezeSecAt(l,s,k))+' с (один раз за бой)';
+  const p = gearPow(k,l,s);
+  if (SP[k]) return k==='spider' ? 'укус '+Math.round(SP[k](p)*100)+'% урона раз в 2 с' : 'огонь свечи '+Math.round(SP[k](p)*100)+'% урона раз в 1.5 с';
+  return '+'+f1(GV[k](p))+'% '+gt[k];
+};
+// кольца: ослабление
+const NERF = {auto:[14,.9], power:[6,.7], cdmg:[9,1.1], cch:[4,.35], slime:[12,1.1], gem:[8.5,1.25], hunter:[8.5,1.2]};
+Object.keys(NERF).forEach(k => { RINGS[k].base = NERF[k][0]; RINGS[k].step = NERF[k][1]; });
+// промокоды без ограничений
+PROMO['СБРОС'] = {id:'reset', inf:true, run() {
+  raidSync(); const day = S.rd.day, clan = S.clan;
+  S.rd = {day, diff:-1, dmg:0, tries:0, claimed:false}; S.pend = null;
+  if (FIREBASE_URL && clan) [0,1,2,3].forEach(i => db('clans/'+clan+'/day/'+day+'/d'+i+'/'+S.pid, 'DELETE').catch(() => {}));
+  return 'Рейд сброшен: можно выбрать сложность и бить заново';
+}};
+PROMO['БОГ'] = {id:'god', inf:true, run() {
+  S.lvl = S.critC = S.critD = S.pas = MAX_LVL;
+  Object.keys(S.rings).forEach(k => S.rings[k].l = RING_MAX);
+  Object.keys(S.items).forEach(k => S.items[k] = ITEM_MAX);
+  Object.keys(S.gear).forEach(k => S.gear[k] = ITEM_MAX);
+  Object.keys(AB).forEach(k => S.ab[k] = 5);
+  return 'Всё, что у вас есть, прокачано до максимума';
+}};
 new ResizeObserver(fit).observe(wrap); fit(); spawn(); checkAch(); requestAnimationFrame(loop);
 </script>
 </body>
